@@ -9,10 +9,18 @@ if (-not $gh) { $gh = 'C:\Program Files\GitHub CLI\gh.exe' }
 
 $version = (Select-String -Path "$root\app\build.gradle" -Pattern "versionName '([^']+)'").Matches[0].Groups[1].Value
 $tag = "v$version"
-& $gh release view $tag --repo adelanovic/thank-me-later *> $null
-if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Raise versionCode and versionName first." }
+# "release not found" is the expected answer here, so don't treat gh's message as an error.
+$ErrorActionPreference = 'Continue'
+& $gh release view $tag --repo adelanovic/thank-me-later 2>&1 | Out-Null
+$exists = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if ($exists) { throw "Release $tag already exists. Raise versionCode and versionName first." }
 
-& "$PSScriptRoot\build.ps1" -Release
+# Gradle prints harmless notes on stderr; judge the build by whether it threw instead.
+$ErrorActionPreference = 'Continue'
+try { & "$PSScriptRoot\build.ps1" -Release; $built = $true } catch { $built = $false }
+$ErrorActionPreference = 'Stop'
+if (-not $built) { throw 'Build or tests failed; nothing was published.' }
 $apk = "$root\dist\thank-me-later-$version.apk"
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 Copy-Item "$root\app\build\outputs\apk\release\app-release.apk" $apk -Force
