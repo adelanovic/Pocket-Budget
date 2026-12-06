@@ -69,11 +69,15 @@ public final class MainActivity extends Activity {
   private String importText = "";
   private ScrollView scroll;
   private int renderedTab = -1;
+  /** Activity rows that stand for a whole split transaction, keyed by identity. */
+  private final Set<Entry> mergedRows = Collections.newSetFromMap(new IdentityHashMap<>());
+  private final Map<String, Integer> splitSizes = new HashMap<>();
 
   @Override
   public void onCreate(Bundle state) {
     AppAppearance.apply(this);
     super.onCreate(state);
+    AppLock.install(getApplication());
     db = new BudgetDb(this);
     if (state != null) {
       tab = state.getInt("tab");
@@ -115,6 +119,18 @@ public final class MainActivity extends Activity {
   protected void onStart() {
     super.onStart();
     Snapshots.daily(this, db);
+    try {
+      int posted = db.postDueRecurring(LocalDate.now().toString());
+      if (posted > 0) {
+        render();
+        notice(
+            posted == 1
+                ? "Entered 1 recurring transaction."
+                : "Entered " + posted + " recurring transactions.");
+      }
+    } catch (RuntimeException ex) {
+      error(ex);
+    }
   }
 
   @Override
@@ -504,7 +520,8 @@ public final class MainActivity extends Activity {
     LinearLayout r = row();
     r.setMinimumHeight(dp(48));
     weighted(r, eyebrow(label, MUTED));
-    if (action != null) r.addView(button(action, Glyph.PLUS, GHOST, run));
+    if (action != null)
+      r.addView(button(action, action.startsWith("Add") ? Glyph.PLUS : -1, GHOST, run));
     content.addView(r, margins(-1, -2, 20, 0));
   }
 
@@ -796,7 +813,67 @@ public final class MainActivity extends Activity {
 
   // ───────────────────────── Screens ─────────────────────────
 
+  /** First run: what the app is, and the three steps to a working budget. */
+  private void welcome() {
+    LinearLayout hero = hero(content);
+    hero.addView(eyebrow("Welcome", ON_DARK));
+    hero.addView(bigFigure("Let’s set up your budget", 30), margins(-1, -2, 6, 4));
+    hero.addView(
+        text(
+            "Give every dollar a job before you spend it. Everything stays on this phone: no"
+                + " account, no bank login, no internet.",
+            15,
+            ON_DARK));
+    LinearLayout actions = row();
+    weighted(actions, button("Add your first account", -1, LIGHT, this::addAccount));
+    hero.addView(actions, margins(-1, -2, 16, 0));
+
+    section("Or bring your history", null, null);
+    LinearLayout g = group(content);
+    action(
+        g,
+        Glyph.IMPORT,
+        ACCENT,
+        "Import from YNAB",
+        "Accounts, transactions and monthly assignments from a YNAB export.",
+        () -> startActivity(new Intent(this, YnabImportActivity.class)));
+    action(
+        g,
+        Glyph.IMPORT,
+        ACCENT,
+        "Import a bank CSV",
+        "Create the account as you import, with its type. Every row is reviewed first.",
+        () -> pick(IMPORT, "*/*"));
+    action(
+        g,
+        Glyph.RESTORE,
+        ACCENT,
+        "Restore a backup",
+        "Moving from another phone? Choose a Pocket Budget backup file.",
+        () -> pick(RESTORE, "*/*"));
+
+    section("How it works", null, null);
+    LinearLayout steps = group(content);
+    String[][] how = {
+      {"1", "Add accounts", "Checking, savings, cash and credit cards, with today’s balances."},
+      {"2", "Assign every dollar", "In Budget, split “Ready to assign” across your categories."},
+      {"3", "Spend and record", "Add transactions or import CSVs. Categories show what’s left."},
+    };
+    for (String[] step : how) {
+      LinearLayout r = item(steps, null);
+      r.addView(monogram(step[0]));
+      LinearLayout col = column();
+      col.addView(strong(step[1], 16, INK));
+      col.addView(text(step[2], 13, MUTED), margins(-1, -2, 2, 0));
+      weighted(r, col);
+    }
+  }
+
   private void overview() {
+    if (db.names("accounts").isEmpty()) {
+      welcome();
+      return;
+    }
     String today = LocalDate.now().toString();
     LinearLayout hero = hero(content);
     hero.addView(eyebrow("Total across accounts · " + db.currency(), ON_DARK));
@@ -890,6 +967,37 @@ public final class MainActivity extends Activity {
       content.addView(alert, margins(-1, -2, 2, 4));
     }
 
+    // Second step of setup: money is waiting to be assigned and nothing has been assigned yet.
+    if (ready > 0 && db.scalar("SELECT COUNT(*) FROM allocations WHERE amount<>0") == 0) {
+      LinearLayout tip = row();
+      tip.setMinimumHeight(dp(52));
+      tip.setPadding(dp(14), dp(10), dp(12), dp(10));
+      tip.setBackground(pressable(ACCENT_SOFT, 14, false));
+      LinearLayout tc = column();
+      tc.addView(strong("Next: give your money a job", 15, INK));
+      tc.addView(
+          text("Assign " + money(ready) + " to categories like rent and groceries.", 13, MUTED));
+      weighted(tip, tc);
+      tip.addView(chevron(INK));
+      clickable(
+          tip,
+          () -> {
+            month = YearMonth.now();
+            tab = 1;
+            render();
+          });
+      content.addView(tip, margins(-1, -2, 10, 0));
+    }
+
+    List<Recurring> soon = new ArrayList<>();
+    for (Recurring r : db.recurring())
+      if (!r.next().isAfter(LocalDate.now().plusDays(14)) && soon.size() < 4) soon.add(r);
+    if (!soon.isEmpty()) {
+      section("Coming up", "See all", this::recurringList);
+      LinearLayout upcoming = group(content);
+      for (Recurring r : soon) recurringRow(upcoming, r, () -> recurringActions(r));
+    }
+
     // Entry point to the wealth / net-worth screen (owned by WealthActivity).
     LinearLayout wealth = group(content);
     LinearLayout w = item(wealth, () -> startActivity(new Intent(this, WealthActivity.class)));
@@ -906,6 +1014,13 @@ public final class MainActivity extends Activity {
         "Spending & saving",
         "Follow your income, spending, and savings transfers.",
         () -> startActivity(new Intent(this, CashFlowActivity.class)));
+    action(
+        wealth,
+        Glyph.SYNC,
+        ACCENT,
+        "Recurring",
+        "Rent, paychecks and subscriptions that enter themselves.",
+        this::recurringList);
 
     section("Accounts", "Add account", this::addAccount);
     LinearLayout list = group(content);
@@ -1236,8 +1351,41 @@ public final class MainActivity extends Activity {
                 render();
               }));
 
+    List<Entry> all = db.entries();
+    Map<String, List<Entry>> splits = new HashMap<>();
+    for (Entry e : all)
+      if (!e.split.isEmpty()) splits.computeIfAbsent(e.split, k -> new ArrayList<>()).add(e);
+    boolean showParts = !categoryFilter.isEmpty() || onlyUncategorized;
+    mergedRows.clear();
+    splitSizes.clear();
+    Set<String> shownSplits = new HashSet<>();
     List<Entry> filtered = new ArrayList<>();
-    for (Entry e : db.entries()) {
+    for (Entry part : all) {
+      Entry e = part;
+      String extra = "";
+      if (!part.split.isEmpty()) {
+        List<Entry> parts = splits.get(part.split);
+        splitSizes.put(part.split, parts.size());
+        if (!showParts) {
+          if (!shownSplits.add(part.split)) continue;
+          e = new Entry();
+          e.id = part.id;
+          e.split = part.split;
+          e.account = part.account;
+          e.accountKind = part.accountKind;
+          e.date = part.date;
+          e.payee = part.payee;
+          e.cleared = true;
+          StringBuilder words = new StringBuilder();
+          for (Entry p : parts) {
+            e.amount += p.amount;
+            e.cleared &= p.cleared;
+            words.append(' ').append(p.category).append(' ').append(p.memo);
+          }
+          extra = words.toString();
+          mergedRows.add(e);
+        }
+      }
       if (!accountFilter.isEmpty() && !e.account.equals(accountFilter)) continue;
       if (!categoryFilter.isEmpty() && !e.category.equals(categoryFilter)) continue;
       if (filterMonth && !e.date.startsWith(month.toString())) continue;
@@ -1247,7 +1395,8 @@ public final class MainActivity extends Activity {
               || !e.transfer.isEmpty()
               || !e.accountKind.equals("budget"))) continue;
       String hay =
-          (e.payee + " " + e.account + " " + e.category + " " + e.memo).toLowerCase(Locale.ROOT);
+          (e.payee + " " + e.account + " " + e.category + " " + e.memo + extra)
+              .toLowerCase(Locale.ROOT);
       if (hay.contains(search.toLowerCase(Locale.ROOT))) filtered.add(e);
     }
     content.addView(
@@ -1316,14 +1465,19 @@ public final class MainActivity extends Activity {
     LinearLayout col = column();
     col.addView(single(strong(e.payee, 15, INK)));
     SpannableStringBuilder meta = new SpannableStringBuilder();
+    boolean merged = mergedRows.contains(e);
     String kind =
         !e.transfer.isEmpty()
             ? "Transfer"
-            : !e.accountKind.equals("budget")
-                ? "Tracking"
-                : e.category.isEmpty() ? "Unassigned" : e.category;
+            : merged
+                ? "Split · " + splitSizes.getOrDefault(e.split, 2) + " categories"
+                : !e.accountKind.equals("budget")
+                    ? "Tracking"
+                    : e.category.isEmpty() ? "Unassigned" : e.category;
+    if (!merged && !e.split.isEmpty()) kind = "Split · " + kind;
     meta.append(kind);
-    if (e.transfer.isEmpty()
+    if (!merged
+        && e.transfer.isEmpty()
         && e.category.isEmpty()
         && e.amount < 0
         && e.accountKind.equals("budget"))
@@ -1464,6 +1618,35 @@ public final class MainActivity extends Activity {
           AppAppearance.night(this, enabled);
           recreate();
         });
+    Switch lock = new Switch(this);
+    lock.setText("App lock");
+    lock.setTextColor(INK);
+    lock.setMinHeight(dp(52));
+    lock.setPadding(dp(16), dp(8), dp(16), dp(0));
+    lock.setTextSize(16);
+    lock.setTypeface(medium());
+    lock.setThumbTintList(night.getThumbTintList());
+    lock.setTrackTintList(night.getTrackTintList());
+    lock.setChecked(AppLock.enabled(this));
+    g.addView(lock, new LinearLayout.LayoutParams(-1, -2));
+    TextView lockNote =
+        text(
+            "Ask for your fingerprint, face or screen lock when the app opens, and after a minute"
+                + " away.",
+            13,
+            MUTED);
+    lockNote.setPadding(dp(16), 0, dp(64), dp(12));
+    g.addView(lockNote);
+    lock.setOnCheckedChangeListener(
+        (view, on) -> {
+          if (on && !AppLock.available(this)) {
+            view.setChecked(false);
+            notice("Set up a screen lock in Android settings first.");
+            return;
+          }
+          AppLock.enabled(this, on);
+          notice(on ? "App lock is on." : "App lock is off.");
+        });
     LinearLayout cur =
         action(
             g,
@@ -1485,8 +1668,8 @@ public final class MainActivity extends Activity {
     pc.addView(
         text(
             "No account, subscription, ads, analytics, or internet permission. Automatic Android"
-                + " cloud backup is disabled. Your phone’s lock protects app access; exports are"
-                + " readable files. Choose local storage in the file picker to keep exports off"
+                + " cloud backup is disabled. Turn on App lock above to ask for your fingerprint or"
+                + " screen lock; exports are readable files. Choose local storage in the file picker to keep exports off"
                 + " cloud services.",
             13,
             MUTED),
@@ -1672,28 +1855,52 @@ public final class MainActivity extends Activity {
   }
 
   private void dialog(String title, LinearLayout form, String positive, Runnable save) {
+    dialog(title, form, positive, save, null, null);
+  }
+
+  /** {@code neutral}, when given, adds a third button that runs {@code other} and closes. */
+  private void dialog(
+      String title,
+      LinearLayout form,
+      String positive,
+      Runnable save,
+      String neutral,
+      Runnable other) {
     ScrollView scroll = new ScrollView(this);
     form.setPadding(dp(24), dp(4), dp(24), dp(12));
     scroll.addView(form);
-    AlertDialog d =
+    AlertDialog.Builder builder =
         new AlertDialog.Builder(this)
             .setTitle(title)
             .setView(scroll)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton(positive, null)
-            .create();
+            .setPositiveButton(positive, null);
+    if (neutral != null) builder.setNeutralButton(neutral, null);
+    AlertDialog d = builder.create();
     d.setOnShowListener(
-        v ->
-            d.getButton(AlertDialog.BUTTON_POSITIVE)
+        v -> {
+          d.getButton(AlertDialog.BUTTON_POSITIVE)
+              .setOnClickListener(
+                  b -> {
+                    try {
+                      save.run();
+                      d.dismiss();
+                    } catch (Exception ex) {
+                      error(ex);
+                    }
+                  });
+          if (neutral != null)
+            d.getButton(AlertDialog.BUTTON_NEUTRAL)
                 .setOnClickListener(
                     b -> {
                       try {
-                        save.run();
+                        other.run();
                         d.dismiss();
                       } catch (Exception ex) {
                         error(ex);
                       }
-                    }));
+                    });
+        });
     d.show();
   }
 
@@ -2075,6 +2282,31 @@ public final class MainActivity extends Activity {
     cleared.setText("Cleared at institution");
     cleared.setChecked(e.cleared);
     form.addView(cleared);
+    Spinner repeat = null;
+    if (original == null) {
+      List<String> repeats = new ArrayList<>();
+      repeats.add("Doesn’t repeat");
+      repeats.addAll(Recurring.LABELS);
+      repeat = spinner(form, "Repeat", repeats, 0);
+    }
+    Spinner repeatChoice = repeat;
+    boolean canSplit = original == null || (e.transfer.isEmpty() && e.split.isEmpty());
+    Runnable split =
+        () -> {
+          Entry seed = new Entry();
+          seed.payee = payee.getText().toString().trim();
+          seed.date = Finance.date(date.getText().toString(), "uuuu-MM-dd");
+          seed.account = choice(account);
+          seed.category = category.getSelectedItemPosition() == 0 ? "" : choice(category);
+          seed.memo = memo.getText().toString();
+          seed.cleared = cleared.isChecked();
+          try {
+            seed.amount = amount.cents();
+          } catch (RuntimeException blank) {
+            seed.amount = 0;
+          }
+          splitEditor(Collections.singletonList(seed), original == null ? null : original.id);
+        };
     dialog(
         original == null ? "New transaction" : "Edit transaction",
         form,
@@ -2089,12 +2321,393 @@ public final class MainActivity extends Activity {
           saved.category = category.getSelectedItemPosition() == 0 ? "" : choice(category);
           saved.memo = memo.getText().toString();
           saved.cleared = cleared.isChecked();
+          if (repeatChoice != null && repeatChoice.getSelectedItemPosition() > 0) {
+            Recurring r = new Recurring();
+            r.every = Recurring.EVERY.get(repeatChoice.getSelectedItemPosition() - 1);
+            r.start = saved.date;
+            r.account = saved.account;
+            r.category = saved.category;
+            r.payee = saved.payee;
+            r.memo = saved.memo;
+            r.amount = saved.amount;
+            db.saveRecurring(r);
+            int entered = db.postDueRecurring(LocalDate.now().toString());
+            render();
+            notice(
+                r.label()
+                    + " from "
+                    + r.start
+                    + (entered > 0 ? ". Entered " + entered + " so far." : ". Find it in Recurring."));
+            return;
+          }
           db.save(saved, original != null);
+          render();
+        },
+        canSplit ? "Split" : null,
+        split);
+  }
+
+  /** One category line in the split editor. */
+  private static final class SplitLine {
+    Spinner category;
+    EditText amount, memo;
+  }
+
+  private SplitLine splitLine(
+      LinearLayout lines, List<String> categories, Entry part, Runnable changed) {
+    SplitLine line = new SplitLine();
+    LinearLayout box = column();
+    box.setBackground(Ui.card(this));
+    box.setPadding(dp(10), dp(6), dp(10), dp(10));
+    LinearLayout top = row();
+    line.category = new Spinner(this);
+    ArrayAdapter<String> a =
+        new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, categories);
+    a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+    line.category.setAdapter(a);
+    line.category.setContentDescription("Category for line " + (lines.getChildCount() + 1));
+    line.category.setMinimumHeight(dp(48));
+    if (!part.category.isEmpty() && categories.contains(part.category))
+      line.category.setSelection(categories.indexOf(part.category));
+    weighted(top, line.category);
+    line.amount = new EditText(this);
+    line.amount.setHint("0.00");
+    line.amount.setText(part.amount == 0 ? "" : Finance.decimal(Math.abs(part.amount)));
+    line.amount.setInputType(
+        android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    line.amount.setFontFeatureSettings("tnum");
+    line.amount.setGravity(Gravity.END);
+    line.amount.setTextColor(INK);
+    line.amount.setBackground(inputBackground());
+    line.amount.setPadding(dp(12), dp(8), dp(12), dp(8));
+    line.amount.setContentDescription("Amount for line " + (lines.getChildCount() + 1));
+    line.amount.addTextChangedListener(
+        new android.text.TextWatcher() {
+          @Override
+          public void beforeTextChanged(CharSequence t, int a, int b, int c) {}
+
+          @Override
+          public void onTextChanged(CharSequence t, int a, int b, int c) {}
+
+          @Override
+          public void afterTextChanged(android.text.Editable t) {
+            changed.run();
+          }
+        });
+    top.addView(line.amount, new LinearLayout.LayoutParams(dp(120), dp(48)));
+    box.addView(top);
+    line.memo = new EditText(this);
+    line.memo.setHint("Memo (optional)");
+    line.memo.setText(part.memo);
+    line.memo.setSingleLine(true);
+    line.memo.setTextSize(14);
+    line.memo.setTextColor(INK);
+    line.memo.setBackground(inputBackground());
+    line.memo.setPadding(dp(12), dp(8), dp(12), dp(8));
+    box.addView(line.memo, margins(-1, dp(44), 6, 0));
+    lines.addView(box, margins(-1, -2, 0, 8));
+    return line;
+  }
+
+  /**
+   * Edits a transaction divided across categories, such as one store receipt covering groceries
+   * and household items. {@code replaceId} is an ordinary transaction being turned into a split.
+   */
+  private void splitEditor(List<Entry> seed, String replaceId) {
+    Entry first = seed.get(0);
+    List<String> accounts = db.names("accounts");
+    List<String> categories = new ArrayList<>();
+    categories.add("Unassigned / income");
+    categories.addAll(db.names("categories"));
+    long seedTotal = 0;
+    for (Entry s : seed) seedTotal += s.amount;
+    LinearLayout form = column();
+    AutoCompleteTextView payee = new AutoCompleteTextView(this);
+    field(form, "Payee / description", first.payee, false, payee);
+    payee.setThreshold(1);
+    payee.setAdapter(
+        new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, db.payees()));
+    EditText date = dateField(form, first.date);
+    Spinner account =
+        spinner(form, "Account", accounts, Math.max(0, accounts.indexOf(first.account)));
+    Spinner direction =
+        spinner(
+            form,
+            "Direction",
+            Arrays.asList("Money out (spending)", "Money in (income or refund)"),
+            seedTotal > 0 ? 1 : 0);
+    CheckBox cleared = new CheckBox(this);
+    cleared.setText("Cleared at institution");
+    boolean allCleared = true;
+    for (Entry s : seed) allCleared &= s.cleared;
+    cleared.setChecked(allCleared);
+    form.addView(cleared);
+    label(form, "Categories");
+    form.addView(
+        text("Enter each part as a positive amount. Leave a line blank to remove it.", 13, MUTED),
+        margins(-1, -2, 0, 8));
+    LinearLayout lines = column();
+    form.addView(lines, new LinearLayout.LayoutParams(-1, -2));
+    TextView total = strong("", 15, INK);
+    List<SplitLine> all = new ArrayList<>();
+    Runnable update =
+        () -> {
+          long sum = 0;
+          boolean ok = true;
+          for (SplitLine l : all) {
+            String t = l.amount.getText().toString().trim();
+            if (t.isEmpty()) continue;
+            try {
+              sum += Math.abs(Finance.cents(t, false));
+            } catch (RuntimeException ex) {
+              ok = false;
+            }
+          }
+          total.setText(ok ? "Total " + money(sum) : "Check the amounts");
+        };
+    for (Entry s : seed) all.add(splitLine(lines, categories, s, update));
+    if (all.size() < 2) all.add(splitLine(lines, categories, new Entry(), update));
+    Button more =
+        button(
+            "Add another line",
+            Glyph.PLUS,
+            GHOST,
+            () -> {
+              all.add(splitLine(lines, categories, new Entry(), update));
+              all.get(all.size() - 1).category.requestFocus();
+            });
+    form.addView(more, margins(-2, -2, 0, 4));
+    form.addView(total, margins(-1, -2, 4, 0));
+    update.run();
+    dialog(
+        "Split transaction",
+        form,
+        "Save",
+        () -> {
+          String day = Finance.date(date.getText().toString(), "uuuu-MM-dd");
+          boolean in = direction.getSelectedItemPosition() == 1;
+          List<Entry> parts = new ArrayList<>();
+          for (SplitLine l : all) {
+            String t = l.amount.getText().toString().trim();
+            if (t.isEmpty()) continue;
+            long c = Finance.cents(t, false);
+            if (c <= 0)
+              throw new IllegalArgumentException(
+                  "Enter each part as a positive amount, and choose money in or out above.");
+            Entry p = new Entry();
+            p.date = day;
+            p.account = choice(account);
+            p.payee = payee.getText().toString().trim();
+            p.category =
+                l.category.getSelectedItemPosition() == 0 ? "" : l.category.getSelectedItem().toString();
+            p.memo = l.memo.getText().toString();
+            p.amount = in ? c : -c;
+            p.cleared = cleared.isChecked();
+            p.split = first.split;
+            parts.add(p);
+          }
+          if (parts.isEmpty()) throw new IllegalArgumentException("Enter at least one amount.");
+          if (parts.size() == 1) {
+            // One line left: keep it as an ordinary transaction.
+            Entry only = parts.get(0);
+            only.split = "";
+            if (!first.split.isEmpty()) db.delete(first);
+            if (replaceId != null) only.id = replaceId;
+            db.save(only, replaceId != null);
+          } else db.saveSplit(replaceId, parts);
           render();
         });
   }
 
+  // ───────────────────────── Recurring ─────────────────────────
+
+  private void recurringRow(LinearLayout group, Recurring r, Runnable action) {
+    LinearLayout row = item(group, action);
+    row.addView(tile(Glyph.SYNC, ACCENT_SOFT, ACCENT));
+    LinearLayout col = column();
+    col.addView(single(strong(r.payee, 15, INK)));
+    col.addView(
+        single(text(r.label() + " · next " + dayLabel(r.next().toString()), 13, MUTED)),
+        margins(-1, -2, 2, 0));
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+    cp.setMarginEnd(dp(8));
+    row.addView(col, cp);
+    row.addView(figure(signed(r.amount), 15, r.amount > 0 ? GREEN : INK));
+  }
+
+  private void recurringList() {
+    LinearLayout form = column();
+    List<Recurring> rules = db.recurring();
+    AlertDialog[] shown = new AlertDialog[1];
+    if (rules.isEmpty())
+      form.addView(
+          text(
+              "Nothing repeats yet. Add rent, a paycheck or a subscription and it is entered on"
+                  + " its date, uncleared, each time you open the app.",
+              14,
+              MUTED));
+    else {
+      LinearLayout g = group(form);
+      for (Recurring r : rules)
+        recurringRow(
+            g,
+            r,
+            () -> {
+              shown[0].dismiss();
+              recurringActions(r);
+            });
+      form.addView(
+          text("Each one is entered on its date, uncleared, when you open the app.", 13, MUTED),
+          margins(-1, -2, 8, 0));
+    }
+    ScrollView sv = new ScrollView(this);
+    form.setPadding(dp(16), dp(4), dp(16), dp(8));
+    sv.addView(form);
+    shown[0] =
+        new AlertDialog.Builder(this)
+            .setTitle("Recurring")
+            .setView(sv)
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Add", (d, w) -> editRecurring(null))
+            .show();
+  }
+
+  private void recurringActions(Recurring r) {
+    String[] options = {"Edit", "Skip " + dayLabel(r.next().toString()), "Delete"};
+    new AlertDialog.Builder(this)
+        .setTitle(r.payee)
+        .setItems(
+            options,
+            (d, n) -> {
+              if (n == 0) editRecurring(r);
+              else if (n == 1)
+                attempt(
+                    () -> {
+                      db.skipRecurring(r);
+                      render();
+                      notice("Skipped. Next: " + dayLabel(r.next().toString()) + ".");
+                    });
+              else
+                new AlertDialog.Builder(this)
+                    .setTitle("Stop repeating " + r.payee + "?")
+                    .setMessage("Transactions already entered are kept.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(
+                        "Delete",
+                        (a, b) ->
+                            attempt(
+                                () -> {
+                                  db.deleteRecurring(r.id);
+                                  render();
+                                }))
+                    .show();
+            })
+        .show();
+  }
+
+  private void editRecurring(Recurring existing) {
+    List<String> accounts = db.names("accounts");
+    if (accounts.isEmpty()) {
+      addAccount();
+      return;
+    }
+    Recurring r = existing == null ? new Recurring() : existing;
+    LinearLayout form = column();
+    AutoCompleteTextView payee = new AutoCompleteTextView(this);
+    field(form, "Payee / description", r.payee, false, payee);
+    payee.setThreshold(1);
+    payee.setAdapter(
+        new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, db.payees()));
+    AmountInput amount =
+        new AmountInput(
+            this,
+            "Amount",
+            existing == null ? null : r.amount,
+            existing != null && r.amount > 0,
+            "money out",
+            "money in");
+    form.addView(amount);
+    Spinner every = spinner(form, "Repeat", Recurring.LABELS, Recurring.EVERY.indexOf(r.every));
+    String nextDate = r.next().toString();
+    EditText next = dateField(form, "Next date", nextDate);
+    Spinner account =
+        spinner(form, "Account", accounts, Math.max(0, accounts.indexOf(r.account)));
+    List<String> categories = new ArrayList<>();
+    categories.add("Unassigned / income");
+    categories.addAll(db.names("categories"));
+    Spinner category =
+        spinner(
+            form,
+            "Category",
+            categories,
+            r.category.isEmpty() ? 0 : Math.max(0, categories.indexOf(r.category)));
+    EditText memo = field(form, "Memo", r.memo, false);
+    dialog(
+        existing == null ? "New recurring transaction" : "Edit recurring",
+        form,
+        "Save",
+        () -> {
+          String chosen = Finance.date(next.getText().toString(), "uuuu-MM-dd");
+          String newEvery = Recurring.EVERY.get(every.getSelectedItemPosition());
+          // Changing the date or the interval restarts the schedule from the chosen date.
+          if (!chosen.equals(nextDate) || !newEvery.equals(r.every) || existing == null) {
+            r.start = chosen;
+            r.posted = 0;
+          }
+          r.every = newEvery;
+          r.payee = payee.getText().toString().trim();
+          r.amount = amount.cents();
+          r.account = choice(account);
+          r.category = category.getSelectedItemPosition() == 0 ? "" : choice(category);
+          r.memo = memo.getText().toString();
+          db.saveRecurring(r);
+          int entered = db.postDueRecurring(LocalDate.now().toString());
+          render();
+          if (entered > 0) notice("Entered " + entered + " due so far.");
+        });
+  }
+
   private void entryActions(Entry e) {
+    if (!e.split.isEmpty()) {
+      String[] choices = {"Edit split", "Toggle cleared", "Delete split"};
+      new AlertDialog.Builder(this)
+          .setTitle(e.payee)
+          .setItems(
+              choices,
+              (d, n) -> {
+                if (n == 0) splitEditor(db.splitParts(e.split), null);
+                else if (n == 1)
+                  attempt(
+                      () -> {
+                        Entry whole = e;
+                        if (!mergedRows.contains(e)) {
+                          // A single part was tapped: toggle the whole split from its state.
+                          whole = new Entry();
+                          whole.split = e.split;
+                          whole.cleared = true;
+                          for (Entry p : db.splitParts(e.split)) whole.cleared &= p.cleared;
+                        }
+                        db.cleared(whole);
+                        render();
+                      });
+                else
+                  new AlertDialog.Builder(this)
+                      .setTitle("Delete every part of this split?")
+                      .setMessage("This cannot be undone.")
+                      .setNegativeButton("Cancel", null)
+                      .setPositiveButton(
+                          "Delete",
+                          (a, b) ->
+                              attempt(
+                                  () -> {
+                                    db.delete(e);
+                                    render();
+                                  }))
+                      .show();
+              })
+          .show();
+      return;
+    }
     String[] options =
         e.transfer.isEmpty()
             ? new String[] {"Edit", "Toggle cleared", "Delete"}
@@ -2338,6 +2951,7 @@ public final class MainActivity extends Activity {
       o.put("debit", m.debit).put("credit", m.credit).put("memo", m.memo);
       o.put("reverse", m.reverse).put("decimalComma", m.decimalComma);
       o.put("pattern", m.pattern).put("account", m.account).put("category", m.category);
+      o.put("accountType", m.accountType).put("newAccount", m.newAccount);
       getSharedPreferences("import_profiles", 0)
           .edit()
           .putString(profileKey(headers), o.toString())
@@ -2364,6 +2978,8 @@ public final class MainActivity extends Activity {
       m.pattern = o.getString("pattern");
       m.account = o.getString("account");
       m.category = o.getString("category");
+      m.accountType = o.optString("accountType", "");
+      m.newAccount = o.optBoolean("newAccount", false);
       return m;
     } catch (org.json.JSONException ex) {
       return null;
@@ -2396,12 +3012,11 @@ public final class MainActivity extends Activity {
     boolean saved = prefill == null && loadProfile(rows.get(0)) != null;
     if (prefill == null) prefill = loadProfile(rows.get(0));
     CsvImport.Mapping pre = prefill;
-    List<String> accounts = db.names("accounts");
-    if (accounts.isEmpty()) {
-      notice("Add an account before importing an institution CSV.");
-      addAccount();
-      return;
-    }
+    List<String> accounts = new ArrayList<>(db.names("accounts"));
+    String newLabel = "New account…";
+    boolean startNew =
+        accounts.isEmpty() || (pre != null && pre.newAccount && !accounts.contains(pre.account));
+    accounts.add(newLabel);
     LinearLayout form = column();
     form.addView(
         text(
@@ -2415,7 +3030,56 @@ public final class MainActivity extends Activity {
             MUTED));
     Spinner account =
         spinner(
-            form, "Import into account", accounts, pre == null ? 0 : pick(accounts, pre.account, 0));
+            form,
+            "Import into account",
+            accounts,
+            startNew ? accounts.size() - 1 : pre == null ? 0 : pick(accounts, pre.account, 0));
+    LinearLayout newBox = column();
+    form.addView(newBox, new LinearLayout.LayoutParams(-1, -2));
+    EditText newName =
+        field(newBox, "New account name", startNew && pre != null ? pre.account : "", false);
+    AmountInput opening =
+        new AmountInput(
+            this,
+            "Balance before these transactions",
+            startNew && pre != null ? pre.opening : 0L,
+            !(startNew && pre != null && pre.opening < 0),
+            "debt",
+            "money available");
+    newBox.addView(opening);
+    Spinner accountType = spinner(form, "Account type", AccountTypes.LABELS, 1);
+    TextView typeNote = text("", 13, MUTED);
+    form.addView(typeNote);
+    Runnable showAccount =
+        () -> {
+          boolean isNew = account.getSelectedItemPosition() == accounts.size() - 1;
+          newBox.setVisibility(isNew ? View.VISIBLE : View.GONE);
+          String current = isNew ? null : db.accountSubtype(choice(account));
+          int type =
+              isNew
+                  ? (pre != null && AccountTypes.IDS.contains(pre.accountType)
+                      ? AccountTypes.IDS.indexOf(pre.accountType)
+                      : 1)
+                  : AccountTypes.IDS.indexOf(current);
+          accountType.setSelection(Math.max(0, type));
+          typeNote.setText(
+              isNew
+                  ? "The account is created when you import. Loans, mortgages and investments are"
+                      + " tracked outside your budget."
+                  : "Changing the type here also updates the account.");
+        };
+    showAccount.run();
+    account.setOnItemSelectedListener(
+        new android.widget.AdapterView.OnItemSelectedListener() {
+          @Override
+          public void onItemSelected(
+              android.widget.AdapterView<?> parent, View view, int position, long id) {
+            showAccount.run();
+          }
+
+          @Override
+          public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
     List<String> categories = new ArrayList<>();
     categories.add("Unassigned / income");
     categories.addAll(db.names("categories"));
@@ -2489,7 +3153,16 @@ public final class MainActivity extends Activity {
         "Review",
         () -> {
           CsvImport.Mapping m = new CsvImport.Mapping();
-          m.account = choice(account);
+          m.newAccount = account.getSelectedItemPosition() == accounts.size() - 1;
+          if (m.newAccount) {
+            m.account = BudgetDb.cleanName(newName.getText().toString());
+            for (String existing : db.names("accounts"))
+              if (existing.equalsIgnoreCase(m.account))
+                throw new IllegalArgumentException(
+                    existing + " already exists. Choose it in “Import into account”.");
+            m.opening = opening.cents();
+          } else m.account = choice(account);
+          m.accountType = AccountTypes.IDS.get(accountType.getSelectedItemPosition());
           m.category = category.getSelectedItemPosition() == 0 ? "" : choice(category);
           m.date = date.getSelectedItemPosition() - 1;
           m.payee = payee.getSelectedItemPosition() - 1;
@@ -2500,11 +3173,35 @@ public final class MainActivity extends Activity {
           m.pattern = choice(format);
           m.reverse = reverse.isChecked();
           m.decimalComma = comma.isChecked();
-          CsvImport.Preview preview = CsvImport.preview(rows, m, db.entries());
+          CsvImport.Preview preview = CsvImport.preview(rows, m, db.bankView());
           if (!preview.headerLooksLikeData) saveProfile(headers, m);
           if (m.category.isEmpty()) rememberCategories(preview);
           review(preview, m);
         });
+  }
+
+  /**
+   * Creates the account chosen during mapping, or applies a new type to an existing one. A new
+   * account's opening balance is dated the day before the earliest imported transaction.
+   */
+  private void prepareAccount(CsvImport.Mapping m, List<Entry> selected) {
+    if (m.newAccount) {
+      db.addName("accounts", m.account);
+      db.accountSubtype(m.account, m.accountType);
+      db.accountKind(m.account, AccountTypes.defaultKind(m.accountType));
+      String earliest = selected.get(0).date;
+      for (Entry e : selected) if (e.date.compareTo(earliest) < 0) earliest = e.date;
+      Entry open = new Entry();
+      open.account = m.account;
+      open.date = LocalDate.parse(earliest).minusDays(1).toString();
+      open.payee = "Opening balance";
+      open.amount = m.opening;
+      open.cleared = true;
+      db.save(open, false);
+    } else if (!m.accountType.isEmpty() && !m.accountType.equals(db.accountSubtype(m.account))) {
+      db.accountSubtype(m.account, m.accountType);
+      db.accountKind(m.account, AccountTypes.defaultKind(m.accountType));
+    }
   }
 
   /** {@code mapping} is null for a master CSV, which has no column mapping to go back to. */
@@ -2617,7 +3314,14 @@ public final class MainActivity extends Activity {
           if (selected.isEmpty())
             throw new IllegalArgumentException("Select at least one new transaction.");
           snapshot("before-import");
-          db.importEntries(selected, preview.master);
+          db.getWritableDatabase().beginTransaction();
+          try {
+            if (mapping != null) prepareAccount(mapping, selected);
+            db.importEntries(selected, preview.master);
+            db.getWritableDatabase().setTransactionSuccessful();
+          } finally {
+            db.getWritableDatabase().endTransaction();
+          }
           tab = 2;
           search = "";
           searchDraft = null;

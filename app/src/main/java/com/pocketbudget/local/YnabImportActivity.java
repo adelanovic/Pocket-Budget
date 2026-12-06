@@ -17,7 +17,42 @@ public final class YnabImportActivity extends Activity {
   private LinearLayout content, page;
   private YnabImport.Sources source;
   private final Map<String, Spinner> types = new LinkedHashMap<>();
-  private static final String[] KINDS = {"budget", "investment", "debt", "asset"};
+  /** Account type choices as "budget treatment/type", shown with the labels below. */
+  private static final String[] KINDS = {
+    "budget/checking",
+    "budget/savings",
+    "budget/credit_card",
+    "budget/cash",
+    "budget/other",
+    "debt/loan",
+    "debt/mortgage",
+    "investment/investment",
+    "asset/other"
+  };
+  private static final String[] KIND_LABELS = {
+    "Checking",
+    "Savings",
+    "Credit card",
+    "Cash",
+    "Other budget account",
+    "Loan · tracking",
+    "Mortgage · tracking",
+    "Investment · tracking",
+    "Other asset · tracking"
+  };
+
+  /** A first guess from the account's name; the owner confirms every one. */
+  static String guessKind(String account) {
+    String n = account.toLowerCase(java.util.Locale.ROOT);
+    if (n.contains("mortgage")) return "debt/mortgage";
+    if (n.contains("loan")) return "debt/loan";
+    if (n.matches(".*(invest|brokerage|401k|401\\(k\\)|\\bira\\b|roth|stock).*"))
+      return "investment/investment";
+    if (n.matches(".*(visa|mastercard|amex|discover|credit|card).*")) return "budget/credit_card";
+    if (n.contains("saving") || n.contains("hysa")) return "budget/savings";
+    if (n.contains("cash") || n.contains("wallet")) return "budget/cash";
+    return "budget/checking";
+  }
   private Spinner dates;
   private CheckBox comma, assignments;
   private boolean busy;
@@ -297,22 +332,20 @@ public final class YnabImportActivity extends Activity {
     endCard();
     card("Account types");
     text(
-        "Account types are not included in YNAB exports. Set tracking accounts below so their"
-            + " balances stay out of your budget. Credit cards used for spending are budget"
-            + " accounts. Do not add a separate holding for an account imported here.",
+        "YNAB exports don’t include account types, so each one is guessed from its name. Check"
+            + " them: loans, mortgages and investments are tracked outside your budget, while"
+            + " credit cards used for spending stay in it. Don’t add a separate holding for an"
+            + " account imported here.",
         14,
         MainActivity.MUTED);
     for (String account : source.accounts())
       types.put(
           account,
-          choice(
-              account,
-              new String[] {
-                "Budget account", "Investment tracking", "Debt tracking", "Other asset tracking"
-              }));
+          choice(account, KIND_LABELS));
     for (Map.Entry<String, Spinner> e : types.entrySet()) {
       int index = Arrays.asList(KINDS).indexOf(selectedKinds.get(e.getKey()));
-      if (index >= 0) e.getValue().setSelection(index);
+      if (index < 0) index = Arrays.asList(KINDS).indexOf(guessKind(e.getKey()));
+      e.getValue().setSelection(Math.max(0, index));
     }
     endCard();
     button(

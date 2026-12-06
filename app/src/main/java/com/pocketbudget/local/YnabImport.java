@@ -183,7 +183,10 @@ public final class YnabImport {
     if (source.register.size() > 50001)
       throw new IllegalArgumentException("Migration supports up to 50,000 register rows.");
     Preview p = new Preview();
-    p.accountKinds.putAll(kinds);
+    for (Map.Entry<String, String> k : kinds.entrySet()) {
+      String v = String.valueOf(k.getValue());
+      p.accountKinds.put(k.getKey(), v.contains("/") ? v.substring(0, v.indexOf('/')) : v);
+    }
     List<String> h = source.register.get(0);
     Map<Entry, String> transferTo = new LinkedHashMap<>();
     for (String required : new String[] {"Date", "Account", "Payee", "Outflow", "Inflow"})
@@ -198,12 +201,18 @@ public final class YnabImport {
           throw new IllegalArgumentException("Column count differs from header.");
         String account = cell(h, r, "Account");
         if (account.isEmpty()) throw new IllegalArgumentException("Missing account name.");
-        String kind = kinds.get(account);
-        if (!Arrays.asList("budget", "investment", "debt", "asset").contains(kind))
+        // A choice is "kind" or "kind/subtype", e.g. "budget/credit_card" or "debt/mortgage".
+        String choice = String.valueOf(kinds.get(account));
+        String kind = choice.contains("/") ? choice.substring(0, choice.indexOf('/')) : choice;
+        String subtype =
+            choice.contains("/") ? choice.substring(choice.indexOf('/') + 1) : "unspecified";
+        if (!Arrays.asList("budget", "investment", "debt", "asset").contains(kind)
+            || !AccountTypes.IDS.contains(subtype))
           throw new IllegalArgumentException("Choose an account type for " + account);
         Entry e = new Entry();
         e.account = account;
         e.accountKind = kind;
+        e.accountSubtype = subtype;
         e.date = date(cell(h, r, "Date"), datePattern);
         e.payee = cell(h, r, "Payee");
         if (e.payee.isEmpty()) e.payee = "YNAB transaction";

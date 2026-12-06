@@ -74,12 +74,27 @@ def main():
             ('coffee', '05', 'Everyday checking', 'Personal', 'Daybreak Coffee', -650),
         ]
         for id_, day, account, category, payee, amount in rows:
-            db.execute('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO entries(id,date,account,category,payee,memo,amount,cleared,transfer) VALUES (?,?,?,?,?,?,?,?,?)',
                        (id_, f'{month}-{day}', account, category, payee, '', amount, 1, ''))
         for id_, account, amount in [('save-out', 'Everyday checking', -50000),
                                      ('save-in', 'Rainy day savings', 50000)]:
-            db.execute('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO entries(id,date,account,category,payee,memo,amount,cleared,transfer) VALUES (?,?,?,?,?,?,?,?,?)',
                        (id_, f'{month}-05', account, None, 'Savings transfer', '', amount, 1, 'demo-saving'))
+        for id_, category, memo, amount in [('split-1', 'Groceries', 'Food', -6420),
+                                            ('split-2', 'Personal', 'Towels', -1880)]:
+            db.execute('INSERT INTO entries(id,date,account,category,payee,memo,amount,cleared,transfer,split)'
+                       ' VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       (id_, f'{month}-05', 'Everyday checking', category, 'Warehouse Club', memo,
+                        amount, 0, '', 'demo-split'))
+        db.execute('DELETE FROM recurring')
+        next_month = (datetime.date.today().replace(day=1) + datetime.timedelta(days=32)).replace(day=1)
+        soon = datetime.date.today() + datetime.timedelta(days=3)
+        for id_, account, category, payee, amount, every, start in [
+                ('rent', 'Everyday checking', 'Housing', 'Rent', -180000, 'month', next_month.isoformat()),
+                ('stream', 'Travel card', 'Personal', 'Streaming service', -1599, 'month', soon.isoformat()),
+                ('paycheck', 'Everyday checking', '', 'Paycheck', 162500, '2weeks', soon.isoformat())]:
+            db.execute('INSERT INTO recurring VALUES (?,?,?,?,?,?,?,?,?)',
+                       (id_, account, category, payee, '', amount, every, start, 0))
         for category, amount in [('Housing', 180000), ('Groceries', 45000),
                                  ('Transport', 15000), ('Bills', 24000), ('Personal', 20000)]:
             db.execute('INSERT INTO allocations VALUES (?,?,?)', (month, category, amount))

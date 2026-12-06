@@ -59,6 +59,27 @@ public class YnabImportTest {
   }
 
   @Test
+  public void accountTypesCanBeChosenDuringMigration() {
+    YnabImport.Sources s = new YnabImport.Sources();
+    s.addText(REGISTER);
+    Map<String, String> k = kinds();
+    k.put("Savings", "budget/savings");
+    k.put("Fund", "investment/investment");
+    YnabImport.Preview p = YnabImport.preview(s, "M/d/uuuu", false, k, false);
+    assertEquals(Collections.emptyList(), p.errors);
+    assertEquals("investment", p.accountKinds.get("Fund"));
+    YnabImport.commit(db, p);
+    assertEquals("savings", db.accountSubtype("Savings"));
+    assertEquals("investment", db.accountSubtype("Fund"));
+    assertEquals("investment", db.accountKind("Fund"));
+    assertEquals("budget/credit_card", YnabImportActivity.guessKind("Chase Visa"));
+    assertEquals("debt/mortgage", YnabImportActivity.guessKind("Home Mortgage"));
+    assertEquals("investment/investment", YnabImportActivity.guessKind("Roth IRA"));
+    assertEquals("budget/savings", YnabImportActivity.guessKind("Ally HYSA"));
+    assertEquals("budget/checking", YnabImportActivity.guessKind("Everyday"));
+  }
+
+  @Test
   public void migrationPreservesBalancesAndKeepsTrackingOutsideBudget() {
     YnabImport.Preview p = preview(REGISTER, PLAN);
     assertEquals(Collections.emptyList(), p.errors);

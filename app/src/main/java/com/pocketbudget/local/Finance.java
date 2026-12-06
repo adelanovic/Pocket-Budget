@@ -147,7 +147,9 @@ public final class Finance {
         category = "",
         payee = "",
         memo = "",
-        transfer = "";
+        transfer = "",
+        /** Shared by the parts of one split transaction; empty for ordinary transactions. */
+        split = "";
     public long amount;
     public boolean cleared;
 

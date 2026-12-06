@@ -10,7 +10,7 @@ import org.json.*;
 
 public final class BudgetDb extends SQLiteOpenHelper {
   public BudgetDb(Context context) {
-    super(context, "pocket-budget.db", null, 5);
+    super(context, "pocket-budget.db", null, 6);
   }
 
   @Override
@@ -29,8 +29,9 @@ public final class BudgetDb extends SQLiteOpenHelper {
         "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL,date TEXT NOT NULL,account TEXT NOT NULL"
             + " REFERENCES accounts(name),category TEXT REFERENCES categories(name),payee TEXT NOT"
             + " NULL,memo TEXT NOT NULL,amount INTEGER NOT NULL,cleared INTEGER NOT NULL,transfer"
-            + " TEXT NOT NULL)");
+            + " TEXT NOT NULL,split TEXT NOT NULL DEFAULT '')");
     db.execSQL("CREATE INDEX entries_date ON entries(date)");
+    createRecurring(db);
     db.execSQL(
         "CREATE TABLE allocations(month TEXT NOT NULL,category TEXT NOT NULL REFERENCES"
             + " categories(name),amount INTEGER NOT NULL,PRIMARY KEY(month,category))");
@@ -53,6 +54,18 @@ public final class BudgetDb extends SQLiteOpenHelper {
       db.execSQL("ALTER TABLE accounts ADD COLUMN position INTEGER NOT NULL DEFAULT 0");
       defaultAccountOrder(db);
     }
+    if (oldVersion < 6) {
+      db.execSQL("ALTER TABLE entries ADD COLUMN split TEXT NOT NULL DEFAULT ''");
+      createRecurring(db);
+    }
+  }
+
+  private static void createRecurring(SQLiteDatabase db) {
+    db.execSQL(
+        "CREATE TABLE recurring(id TEXT PRIMARY KEY NOT NULL,account TEXT NOT NULL,category TEXT"
+            + " NOT NULL DEFAULT '',payee TEXT NOT NULL,memo TEXT NOT NULL DEFAULT '',amount"
+            + " INTEGER NOT NULL,every TEXT NOT NULL,start TEXT NOT NULL,posted INTEGER NOT NULL"
+            + " DEFAULT 0)");
   }
 
   /** Orders accounts by type, then name: the order used before custom ordering existed. */
@@ -167,6 +180,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
         sql.execSQL(
             "UPDATE entries SET account=? WHERE account=?", new Object[] {newName, oldName});
         sql.execSQL(
+            "UPDATE recurring SET account=? WHERE account=?", new Object[] {newName, oldName});
+        sql.execSQL(
             "UPDATE entries SET payee=? WHERE transfer<>'' AND payee=?",
             new Object[] {"Transfer to " + newName, "Transfer to " + oldName});
         sql.execSQL(
@@ -177,6 +192,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
             "UPDATE entries SET category=? WHERE category=?", new Object[] {newName, oldName});
         sql.execSQL(
             "UPDATE allocations SET category=? WHERE category=?", new Object[] {newName, oldName});
+        sql.execSQL(
+            "UPDATE recurring SET category=? WHERE category=?", new Object[] {newName, oldName});
       }
       sql.delete(table, "name=?", new String[] {oldName});
       sql.setTransactionSuccessful();
@@ -248,8 +265,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
             .rawQuery(
                 "SELECT"
                     + " id,date,account,COALESCE(category,''),payee,memo,amount,cleared,transfer,(SELECT"
-                    + " kind FROM accounts WHERE name=entries.account) FROM entries ORDER BY date"
-                    + " DESC,rowid DESC",
+                    + " kind FROM accounts WHERE name=entries.account),split FROM entries ORDER BY"
+                    + " date DESC,rowid DESC",
                 null)) {
       while (c.moveToNext()) {
         Entry e = new Entry();
@@ -263,6 +280,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
         e.cleared = c.getInt(7) == 1;
         e.transfer = c.getString(8);
         e.accountKind = c.getString(9);
+        e.split = c.getString(10);
         list.add(e);
       }
     }
@@ -276,6 +294,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
       throw new IllegalArgumentException("Account and payee are required.");
     if (!e.transfer.isEmpty() && !e.category.isEmpty())
       throw new IllegalArgumentException("Transfers cannot have a category.");
+    if (!e.transfer.isEmpty() && !e.split.isEmpty())
+      throw new IllegalArgumentException("Transfers cannot be split.");
     ContentValues v = new ContentValues();
     v.put("id", e.id);
     v.put("date", e.date);
@@ -287,6 +307,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     v.put("amount", e.amount);
     v.put("cleared", e.cleared ? 1 : 0);
     v.put("transfer", e.transfer);
+    v.put("split", e.split);
     db.insertOrThrow("entries", null, v);
   }
 
@@ -333,19 +354,89 @@ public final class BudgetDb extends SQLiteOpenHelper {
         }
         put(db, e);
       }
-      validateTransfers(entries());
+      List<Entry> all = entries();
+      validateTransfers(all);
+      validateSplits(all);
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
     }
   }
 
+  /** Deletes a transaction, both sides of a transfer, or every part of a split. */
   public void delete(Entry e) {
-    getWritableDatabase()
-        .delete(
-            "entries",
-            e.transfer.isEmpty() ? "id=?" : "transfer=?",
-            new String[] {e.transfer.isEmpty() ? e.id : e.transfer});
+    String where = !e.transfer.isEmpty() ? "transfer=?" : !e.split.isEmpty() ? "split=?" : "id=?";
+    String key = !e.transfer.isEmpty() ? e.transfer : !e.split.isEmpty() ? e.split : e.id;
+    getWritableDatabase().delete("entries", where, new String[] {key});
+  }
+
+  /** The parts of a split, in the order they were entered. */
+  public List<Entry> splitParts(String split) {
+    List<Entry> parts = new ArrayList<>();
+    for (Entry e : entries()) if (!split.isEmpty() && e.split.equals(split)) parts.add(0, e);
+    return parts;
+  }
+
+  /**
+   * Saves a split transaction in one step. {@code replaceId} is an ordinary transaction being
+   * turned into a split, and {@code parts[0].split} names an existing split being edited; both are
+   * replaced.
+   */
+  public void saveSplit(String replaceId, List<Entry> parts) {
+    if (parts.size() < 2)
+      throw new IllegalArgumentException("A split needs at least two categories.");
+    String split = parts.get(0).split.isEmpty() ? UUID.randomUUID().toString() : parts.get(0).split;
+    Entry first = parts.get(0);
+    for (Entry p : parts) {
+      if (!p.account.equals(first.account)
+          || !p.date.equals(first.date)
+          || !p.payee.equals(first.payee))
+        throw new IllegalArgumentException("Every part of a split shares its account and date.");
+      if (p.amount == 0) throw new IllegalArgumentException("Every line needs an amount.");
+    }
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      sql.delete("entries", "split=?", new String[] {split});
+      if (replaceId != null) sql.delete("entries", "id=?", new String[] {replaceId});
+      for (int i = 0; i < parts.size(); i++) {
+        Entry p = parts.get(i);
+        p.split = split;
+        p.transfer = "";
+        put(sql, p);
+      }
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
+  }
+
+  /**
+   * Transactions as a bank sees them: the parts of each split are merged into one row, so
+   * importing the same bank statement again still finds the duplicate.
+   */
+  public List<Entry> bankView() {
+    List<Entry> result = new ArrayList<>();
+    Map<String, Entry> merged = new HashMap<>();
+    for (Entry e : entries()) {
+      if (e.split.isEmpty()) {
+        result.add(e);
+        continue;
+      }
+      Entry whole = merged.get(e.split);
+      if (whole == null) {
+        whole = new Entry();
+        whole.id = "split:" + e.split;
+        whole.account = e.account;
+        whole.date = e.date;
+        whole.payee = e.payee;
+        whole.split = e.split;
+        merged.put(e.split, whole);
+        result.add(whole);
+      }
+      whole.amount += e.amount;
+    }
+    return result;
   }
 
   public void editTransfer(String transferId, String from, String to, String date, long amount) {
@@ -377,7 +468,109 @@ public final class BudgetDb extends SQLiteOpenHelper {
 
   public void cleared(Entry e) {
     getWritableDatabase()
-        .execSQL("UPDATE entries SET cleared=? WHERE id=?", new Object[] {e.cleared ? 0 : 1, e.id});
+        .execSQL(
+            e.split.isEmpty()
+                ? "UPDATE entries SET cleared=? WHERE id=?"
+                : "UPDATE entries SET cleared=? WHERE split=?",
+            new Object[] {e.cleared ? 0 : 1, e.split.isEmpty() ? e.id : e.split});
+  }
+
+  // ───────────── Recurring transactions ─────────────
+
+  public List<Recurring> recurring() {
+    List<Recurring> list = new ArrayList<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT id,account,category,payee,memo,amount,every,start,posted FROM recurring",
+                null)) {
+      while (c.moveToNext()) {
+        Recurring r = new Recurring();
+        r.id = c.getString(0);
+        r.account = c.getString(1);
+        r.category = c.getString(2);
+        r.payee = c.getString(3);
+        r.memo = c.getString(4);
+        r.amount = c.getLong(5);
+        r.every = c.getString(6);
+        r.start = c.getString(7);
+        r.posted = c.getInt(8);
+        list.add(r);
+      }
+    }
+    list.sort(
+        Comparator.comparing(Recurring::next).thenComparing(r -> r.payee.toLowerCase(Locale.ROOT)));
+    return list;
+  }
+
+  public void saveRecurring(Recurring r) {
+    r.validate();
+    if (!names("accounts").contains(r.account))
+      throw new IllegalArgumentException("Choose an existing account.");
+    if (!r.category.isEmpty() && !names("categories").contains(r.category))
+      throw new IllegalArgumentException("Choose an existing category.");
+    ContentValues v = new ContentValues();
+    v.put("id", r.id);
+    v.put("account", r.account);
+    v.put("category", r.category);
+    v.put("payee", r.payee.trim());
+    v.put("memo", r.memo);
+    v.put("amount", r.amount);
+    v.put("every", r.every);
+    v.put("start", r.start);
+    v.put("posted", r.posted);
+    getWritableDatabase()
+        .insertWithOnConflict("recurring", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+  }
+
+  public void deleteRecurring(String id) {
+    getWritableDatabase().delete("recurring", "id=?", new String[] {id});
+  }
+
+  /** Moves a rule past its next date without entering anything. */
+  public void skipRecurring(Recurring r) {
+    r.posted++;
+    saveRecurring(r);
+  }
+
+  /**
+   * Enters every occurrence dated on or before {@code today} as an uncleared transaction and
+   * returns how many were entered. Safe to call repeatedly; each occurrence is entered once.
+   */
+  public int postDueRecurring(String today) {
+    java.time.LocalDate limit = java.time.LocalDate.parse(today);
+    int count = 0;
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      Set<String> categories = new HashSet<>(names("categories"));
+      for (Recurring r : recurring()) {
+        int added = 0;
+        while (!r.next().isAfter(limit) && added < Recurring.MAX_CATCH_UP) {
+          Entry e = new Entry();
+          e.id = r.id + "#" + r.posted;
+          e.date = r.next().toString();
+          e.account = r.account;
+          e.category = categories.contains(r.category) ? r.category : "";
+          e.payee = r.payee;
+          e.memo = r.memo;
+          e.amount = r.amount;
+          if (scalar("SELECT COUNT(*) FROM entries WHERE id=?", e.id) == 0) {
+            put(sql, e);
+            count++;
+          }
+          r.posted++;
+          added++;
+        }
+        if (added > 0)
+          sql.execSQL(
+              "UPDATE recurring SET posted=? WHERE id=?", new Object[] {r.posted, r.id});
+      }
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
+    return count;
   }
 
   public void allocate(String month, String category, long amount) {
@@ -412,7 +605,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
     try (Cursor c =
         getReadableDatabase()
             .rawQuery(
-                "SELECT payee,category FROM entries WHERE transfer='' AND category<>''"
+                "SELECT payee,category FROM entries WHERE transfer='' AND split='' AND"
+                    + " category<>''"
                     + " AND category IS NOT NULL ORDER BY date,rowid",
                 null)) {
       while (c.moveToNext())
@@ -526,6 +720,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
           .append(accountKind(e.account))
           .append(',')
           .append(accountSubtype(e.account))
+          .append(',')
+          .append(Finance.csvCell(e.split))
           .append("\r\n");
     }
     return out.toString();
@@ -534,7 +730,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
   public String backup() throws JSONException {
     JSONObject root = new JSONObject();
     root.put("format", "pocket-budget");
-    root.put("version", 5);
+    root.put("version", 6);
     root.put("currency", currency());
     root.put("accounts", new JSONArray(names("accounts")));
     JSONObject accountKinds = new JSONObject();
@@ -556,6 +752,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
       r.put("amount", e.amount);
       r.put("cleared", e.cleared);
       r.put("transfer", e.transfer);
+      r.put("split", e.split);
       rows.put(r);
     }
     root.put("entries", rows);
@@ -571,6 +768,21 @@ public final class BudgetDb extends SQLiteOpenHelper {
       }
     }
     root.put("allocations", allocations);
+    JSONArray repeating = new JSONArray();
+    for (Recurring rule : recurring()) {
+      JSONObject r = new JSONObject();
+      r.put("id", rule.id);
+      r.put("account", rule.account);
+      r.put("category", rule.category);
+      r.put("payee", rule.payee);
+      r.put("memo", rule.memo);
+      r.put("amount", rule.amount);
+      r.put("every", rule.every);
+      r.put("start", rule.start);
+      r.put("posted", rule.posted);
+      repeating.put(r);
+    }
+    root.put("recurring", repeating);
     new WealthStore(this).writeBackup(root);
     return root.toString(2);
   }
@@ -579,7 +791,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject(json);
     if (!root.getString("format").equals("pocket-budget")
         || root.getInt("version") < 1
-        || root.getInt("version") > 5)
+        || root.getInt("version") > 6)
       throw new IllegalArgumentException("Unsupported backup format.");
     SQLiteDatabase db = getWritableDatabase();
     db.beginTransaction();
@@ -587,6 +799,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
       db.delete("wealth_values", null, null);
       db.delete("wealth_items", null, null);
       db.delete("entries", null, null);
+      db.delete("recurring", null, null);
       db.delete("allocations", null, null);
       db.delete("accounts", null, null);
       db.delete("categories", null, null);
@@ -615,10 +828,28 @@ public final class BudgetDb extends SQLiteOpenHelper {
         e.amount = integer(r, "amount");
         e.cleared = r.getBoolean("cleared");
         e.transfer = r.getString("transfer");
+        e.split = r.optString("split", "");
         put(db, e);
         restored.add(e);
       }
       validateTransfers(restored);
+      validateSplits(restored);
+      JSONArray repeating = root.optJSONArray("recurring");
+      if (repeating != null)
+        for (int i = 0; i < repeating.length(); i++) {
+          JSONObject r = repeating.getJSONObject(i);
+          Recurring rule = new Recurring();
+          rule.id = r.getString("id");
+          rule.account = r.getString("account");
+          rule.category = r.getString("category");
+          rule.payee = r.getString("payee");
+          rule.memo = r.getString("memo");
+          rule.amount = integer(r, "amount");
+          rule.every = r.getString("every");
+          rule.start = r.getString("start");
+          rule.posted = (int) integer(r, "posted");
+          saveRecurring(rule);
+        }
       JSONArray allocations = root.getJSONArray("allocations");
       Set<String> seen = new HashSet<>();
       for (int i = 0; i < allocations.length(); i++) {
@@ -644,6 +875,23 @@ public final class BudgetDb extends SQLiteOpenHelper {
     if (!(value instanceof Integer) && !(value instanceof Long))
       throw new IllegalArgumentException("Backup amounts must be integer cents.");
     return ((Number) value).longValue();
+  }
+
+  /** Every split has at least two parts on one account and date. */
+  public static void validateSplits(List<Entry> entries) {
+    Map<String, List<Entry>> groups = new HashMap<>();
+    for (Entry e : entries)
+      if (!e.split.isEmpty()) groups.computeIfAbsent(e.split, k -> new ArrayList<>()).add(e);
+    for (List<Entry> parts : groups.values()) {
+      Entry first = parts.get(0);
+      for (Entry p : parts)
+        if (parts.size() < 2
+            || !p.transfer.isEmpty()
+            || !p.account.equals(first.account)
+            || !p.date.equals(first.date))
+          throw new IllegalArgumentException(
+              "A split needs two or more parts in the same account on the same date.");
+    }
   }
 
   public static void validateTransfers(List<Entry> entries) {

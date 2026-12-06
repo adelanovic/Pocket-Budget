@@ -94,8 +94,9 @@ public class MainActivityTest {
     try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
       MainActivity activity = controller.get();
       View root = activity.getWindow().getDecorView();
-      assertNotNull(find(root, "Net worth"));
-      click(root, "Add account");
+      // A new install opens on the setup screen.
+      assertNotNull(find(root, "Let’s set up your budget"));
+      click(root, "Add your first account");
       AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
       assertTrue(dialog.isShowing());
       dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();

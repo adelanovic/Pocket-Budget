@@ -5,11 +5,15 @@ import java.util.*;
 
 public final class CsvImport {
   public static final String MASTER_HEADER =
-      "id,date,account,category,payee,memo,amount,cleared,transfer_id,account_type,account_subtype";
+      "id,date,account,category,payee,memo,amount,cleared,transfer_id,account_type,account_subtype,"
+          + "split_id";
 
   public static boolean isMaster(List<String> header) {
     String value = String.join(",", header);
     return value.equals(MASTER_HEADER)
+        || value.equals(
+            "id,date,account,category,payee,memo,amount,cleared,transfer_id,account_type,"
+                + "account_subtype")
         || value.equals(
             "id,date,account,category,payee,memo,amount,cleared,transfer_id,account_type")
         || value.equals("id,date,account,category,payee,memo,amount,cleared,transfer_id");
@@ -19,6 +23,11 @@ public final class CsvImport {
     public int date = -1, payee = -1, amount = -1, debit = -1, credit = -1, memo = -1;
     public boolean reverse, decimalComma;
     public String pattern = "M/d/uuuu", account = "", category = "";
+    /** Account type to set when importing; empty leaves an existing account unchanged. */
+    public String accountType = "";
+    /** True when {@link #account} is created by this import, with {@link #opening} balance. */
+    public boolean newAccount;
+    public long opening;
   }
 
   public static class Preview {
@@ -114,6 +123,7 @@ public final class CsvImport {
             if (!AccountTypes.IDS.contains(e.accountSubtype))
               throw new IllegalArgumentException("Invalid account subtype.");
           }
+          if (r.size() > 11) e.split = Finance.unescapeCell(r.get(11));
           if (e.id.trim().isEmpty() || e.account.trim().isEmpty() || !fileIds.add(e.id))
             throw new IllegalArgumentException("Missing or repeated transaction ID/account.");
           if (ids.contains(e.id)) {

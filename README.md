@@ -23,7 +23,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.9.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/pocket-budget-0.10.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -47,6 +47,8 @@ On another Windows machine, install JDK 17 and the Android command-line tools fi
 
 ## Start a budget
 
+A new install opens on a setup screen: add your first account, or bring your history in from YNAB, a bank CSV or a backup. Once money is waiting in **Ready to assign** and nothing has been assigned yet, Overview points you to the Budget tab.
+
 Accounts are grouped by type: checking, savings, credit card, loan, mortgage, cash, investment, or other. Tap an account and choose **Edit account type** to classify existing accounts. Type labels are separate from budget treatment: relabeling an account preserves its budget totals. New loans and mortgages default to tracking debt; investments default to tracking investments. The editor also lets you explicitly change budget treatment. Type labels are preserved in full backups and the master CSV's `account_subtype` column; older CSVs and backups still import.
 
 1. In **Overview**, add each account. Opening balances are ordinary ledger transactions. Use the balance and date immediately before your imported history starts. Choose **Negative · debt** for existing credit-card debt and type its amount without a minus sign.
@@ -63,6 +65,8 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 - Tap a category in **Budget** to set its assigned amount, **move money** to another category, view that month's transactions, or rename it. An overspent category also offers **Cover overspending**, which takes the shortfall from the category you choose. Renaming keeps all historical transactions and monthly assignments.
 - Tap an account and choose **Reconcile with bank balance**. Enter the balance your bank shows. If it matches the cleared balance you're done; if it matches once uncleared transactions are included, they are marked cleared; otherwise you can look further or add a dated, cleared **Reconciliation adjustment**. Future-dated transactions are left out.
 - When you type a payee, earlier payees are suggested and a new transaction takes the category that payee last had.
+- **Split** a transaction across categories, such as one store receipt for groceries and household items: tap **Split** in the transaction form, then enter each part as a positive amount with its own category and memo. Activity shows a split as one row (Split · N categories) unless you filter by category. Editing, clearing or deleting a split applies to every part. Bank CSV duplicate checks compare against the split's total.
+- **Recurring** transactions (weekly, every two weeks, monthly or yearly) are entered on their date, uncleared, whenever you open the app. Choose **Repeat** when adding a transaction, or use **Overview → Recurring**. Upcoming ones in the next two weeks appear under **Coming up**; tap one to edit, skip the next date, or stop it. A monthly rule that starts on the 31st falls on the last day of shorter months.
 - Back returns to Overview before it leaves the app. Lists keep your place after an edit.
 - **Activity** has an exact account filter, **Filter by month** with month arrows, search, and an uncategorized filter. These combine; **Clear filters** shows everything again. Account views exclude matching words in other accounts' notes and payees.
 - Tap any date field to pick the day from a calendar instead of typing it.
@@ -105,7 +109,7 @@ Use **Export valuation history CSV** for all manually tracked valuations. The ma
 
 Use **Files → Import from YNAB**. Select the complete export ZIP, or select the Register and Plan/Budget CSV or TSV files together in Android's file picker. The register is required; the plan is optional. Files are read locally. No YNAB credentials are requested.
 
-Choose the export's date and decimal formats, then identify each account as a budget account or investment/debt/other tracking account. The export does not supply those types. Review transaction counts, ending balances, and warnings before importing. The importer preserves account names, category groups as `Group / Category`, memos, flags as notes, clearing status, starting balances, individual split lines, and paired transfers. Monthly Assigned/Budgeted amounts can be imported from the plan file. Tracking contributions retain their spending category on the budget side.
+Choose the export's date and decimal formats, then set each account's type: checking, savings, credit card, cash or other budget account, or a tracked loan, mortgage, investment or other asset. The export does not supply types, so each is first guessed from the account's name (for example "Visa" → credit card, "Roth IRA" → investment). Review transaction counts, ending balances, and warnings before importing. The importer preserves account names, category groups as `Group / Category`, memos, flags as notes, clearing status, starting balances, individual split lines, and paired transfers. Monthly Assigned/Budgeted amounts can be imported from the plan file. Tracking contributions retain their spending category on the budget side.
 
 This is a one-time migration into new accounts. Existing account names and conflicting monthly assignments block the import; errors roll back the entire migration. Export all accounts and full history so both sides of transfers are present. Unmatched transfers and split-summary rows block saving. Targets, credit-card payment envelopes, and YNAB's calculated Available/Activity columns are not migrated. Pocket Budget recalculates balances using its own simpler rules, so compare results before relying on them. Closed empty accounts cannot be reconstructed from transaction rows alone.
 
@@ -115,7 +119,7 @@ Limits: 50,000 register rows, 8 MB per CSV/TSV, and 32 MB total expanded ZIP con
 
 Use **Files → Choose CSV**. CSVs must have a first-row header. Comma, semicolon, and tab delimiters are detected automatically. UTF-8 (including BOM) and Windows-1252 are supported. Quoted commas, escaped quotes, CRLF, and multiline fields are supported. Files are limited to 5 MB and 1,500 transactions per review; split large institution exports into batches.
 
-For each institution export, choose the target account, optional category, date format, and columns:
+For each institution export, choose the target account and its type, optional category, date format, and columns. Choose **New account…** to create the account during the import, with its type and the balance before these transactions (dated the day before the earliest imported row). Changing the type of an existing account here updates that account.
 
 - Date and payee/description are required.
 - Map a signed Amount column **or** positive Debit/Withdrawal and Credit/Deposit columns. A mapped Amount column takes priority.
@@ -134,10 +138,10 @@ The `samples/` directory contains synthetic examples. Bank CSV formats with prea
 **Save master CSV** exports the complete ledger, regardless of UI filters:
 
 ```text
-id,date,account,category,payee,memo,amount,cleared,transfer_id,account_type,account_subtype
+id,date,account,category,payee,memo,amount,cleared,transfer_id,account_type,account_subtype,split_id
 ```
 
-It includes opening balances, both sides of transfers, and account types for recreating tracking accounts. Older nine-column master files remain supported and default new accounts to budget accounts. Amounts use decimal points; dates use ISO `YYYY-MM-DD`; IDs remain stable. Text cells that could be spreadsheet formulas are prefixed with an apostrophe. The master importer reverses that escape. Do not rename the master headers if you want automatic master-format detection.
+It includes opening balances, both sides of transfers, the parts of each split (sharing a `split_id`), and account types for recreating tracking accounts. Older nine- and eleven-column master files remain supported and default new accounts to budget accounts. Amounts use decimal points; dates use ISO `YYYY-MM-DD`; IDs remain stable. Text cells that could be spreadsheet formulas are prefixed with an apostrophe. The master importer reverses that escape. Do not rename the master headers if you want automatic master-format detection.
 
 Importing a master CSV recreates referenced accounts and categories and skips existing IDs. It does not overwrite edited transactions with matching IDs. Both sides of a new transfer must be selected. Empty accounts and budget allocations are not representable in this transaction CSV: use a full backup for those.
 
@@ -147,9 +151,9 @@ Importing a master CSV recreates referenced accounts and categories and skips ex
 
 **Automatic snapshots** are full backups kept in the app's private storage: one each day you open the app (the last 14 days) and one before every import or restore (the last 10). **Files → Undo with a snapshot** puts everything back the way it was; your current data is saved as a new snapshot first. Snapshots disappear if the app is uninstalled or the phone is lost, so Overview reminds you when no full backup has been saved off the phone in 30 days.
 
-**Save full backup** exports versioned JSON with all accounts and types, categories, allocations, transactions, currency, holdings, and valuation history. **Restore a backup** explicitly confirms replacement and performs it in one database transaction. Validation failures preserve the previous budget. Full backups have the same 5 MB input limit.
+**Save full backup** exports versioned JSON with all accounts and types, categories, allocations, transactions and splits, recurring rules, currency, holdings, and valuation history. **Restore a backup** explicitly confirms replacement and performs it in one database transaction. Validation failures preserve the previous budget. Full backups have the same 5 MB input limit.
 
-Automatic Android cloud backup and device transfer are disabled in the manifest and extraction rules. The app requests no permissions, including no internet permission. Screenshots and the recent-apps preview are blocked in release builds; debug builds allow screenshots for emulator testing. There is no separate PIN or custom database encryption: app-private storage and your device's lock/encryption protect local data. Exported CSV/JSON files are plaintext. Android's file picker can include cloud providers; choose local storage when you want files to stay on your device. Only files you explicitly select are accessed.
+Automatic Android cloud backup and device transfer are disabled in the manifest and extraction rules. The app has no internet permission. Its only permission lets the optional app lock use your fingerprint or face. Screenshots and the recent-apps preview are blocked in release builds; debug builds allow screenshots for emulator testing. Turn on **Files → Settings → App lock** to require your fingerprint, face or screen lock when the app opens and after a minute in the background. There is no separate PIN or custom database encryption: app-private storage and your device's encryption protect local data. Exported CSV/JSON files are plaintext. Android's file picker can include cloud providers; choose local storage when you want files to stay on your device. Only files you explicitly select are accessed.
 
 ## Build and test
 
@@ -176,4 +180,4 @@ Build reference: [Android Gradle Plugin 8.9 compatibility](https://developer.and
 
 ## Current scope
 
-This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, recurring transactions, split transactions, category goals or groups, biometric unlock, account/category removal or archiving, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.
+This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, category goals or groups, account/category removal or archiving, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.

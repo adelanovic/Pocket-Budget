@@ -226,6 +226,10 @@ public class BudgetDbTest {
       old.execSQL(
           "CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL DEFAULT"
               + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified')");
+      old.execSQL(
+          "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL,date TEXT NOT NULL,account TEXT NOT"
+              + " NULL,category TEXT,payee TEXT NOT NULL,memo TEXT NOT NULL,amount INTEGER NOT"
+              + " NULL,cleared INTEGER NOT NULL,transfer TEXT NOT NULL)");
       old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Visa','credit_card')");
       old.execSQL("INSERT INTO accounts(name,subtype) VALUES('bank','checking')");
       old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Amex','credit_card')");
