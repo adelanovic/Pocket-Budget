@@ -200,7 +200,7 @@ Not included:
 - **Sync between devices or with a partner.** One phone holds the budget; move it with a full backup.
 - **Multiple currencies.** One currency per budget, with two decimal places.
 - **Category goals and category groups.** YNAB groups are kept as part of the category name (`Group / Category`).
-- **Deleting or archiving accounts and categories.** They can be renamed and reordered, but not removed or hidden.
+- **Deleting or archiving accounts and categories.** Both can be renamed (and accounts reordered), but not removed or hidden.
 - **YNAB's credit-card payment envelopes.** Card payments are ordinary transfers.
 - **Automatic investment or property values.** Net worth holdings are valued by hand.
 
