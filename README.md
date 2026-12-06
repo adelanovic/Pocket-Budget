@@ -2,6 +2,16 @@
 
 A personal, native Android envelope-budgeting app. No YNAB account, subscription, bank connection, server, analytics, or internet permission. Transactions live in a private SQLite database on your phone. Built with Java and Android platform views; no runtime third-party libraries.
 
+**What it does**
+
+- Envelope budgeting: assign every dollar to a category each month; leftovers and overspending carry forward. Move money between categories or cover overspending in one step.
+- Accounts grouped by type (checking, savings, credit card, cash, loan, mortgage, investment, other), in any order you like. Investments, loans and mortgages can be tracked outside the budget so they don't count toward Ready to assign.
+- Transactions with payee memory, split transactions across categories, transfers between accounts, recurring bills and paychecks, and reconciling against your bank balance.
+- Imports from your bank's CSV files (with saved column settings per bank) and a one-time migration from YNAB.
+- Net worth with manually valued investments, debts and property, plus a monthly spending and saving flow chart.
+- A master CSV of every transaction (optionally updated automatically), full JSON backups, and automatic snapshots to undo mistakes.
+- Optional app lock with your fingerprint or screen lock; screenshots blocked; black or white theme.
+
 ## Screenshots
 
 Native Android screens with synthetic demonstration data. A monochrome banking look: true black by default, or white, with gold highlights.
@@ -76,7 +86,7 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 
 After renaming, update your saved master CSV so future imports use the current names. An older CSV containing new transaction IDs under an old name can recreate that old account. Names that differ only in letter case are matched to the existing account or category. Savings selections remain local device preferences rather than part of the backup.
 
-Account balances on Overview include transactions through today. Budget figures include transactions through the selected month's end. Ready to assign equals the total **budget-account** balance through month-end minus all category balances through that month. Tracking accounts imported from YNAB count toward net worth but not the budget. Future months' allocations are not deducted from earlier months. Unassigned spending reduces Ready to assign; categorized spending reduces its envelope. A negative envelope remains negative until covered.
+Account balances on Overview include transactions through today, shown in green when positive and red when negative. Budget figures include transactions through the selected month's end. Ready to assign equals the total **budget-account** balance through month-end minus all category balances through that month. Tracking accounts (investments, loans and mortgages by default) count toward net worth but not the budget; choosing one of those types in **Edit account type** moves the account to tracking. Future months' allocations are not deducted from earlier months. Unassigned spending reduces Ready to assign; categorized spending reduces its envelope. A negative envelope remains negative until covered.
 
 The app opens in the black theme. In **Files → Settings**, turn off **Night mode** for the white theme. The preference stays on this device across app restarts and applies to all app screens and dialogs. The system file picker follows Android's own appearance setting. Transactions, opening balances, and budget assignments use the red/green sign switch; transfers and manual asset valuations remain unsigned amounts with their direction determined by the form.
 
@@ -155,7 +165,7 @@ Importing a master CSV recreates referenced accounts and categories and skips ex
 
 **Save full backup** exports versioned JSON with all accounts and types, categories, allocations, transactions and splits, recurring rules, currency, holdings, and valuation history. **Restore a backup** explicitly confirms replacement and performs it in one database transaction. Validation failures preserve the previous budget. Full backups have the same 5 MB input limit.
 
-Automatic Android cloud backup and device transfer are disabled in the manifest and extraction rules. The app has no internet permission. Its only permission lets the optional app lock use your fingerprint or face. Screenshots and the recent-apps preview are blocked in release builds; debug builds allow screenshots for emulator testing. Turn on **Files → Settings → App lock** to require a strong biometric (such as your fingerprint) or your screen lock when the app opens and after a minute in the background. Text fields ask the keyboard not to learn what you type. See [SECURITY.md](SECURITY.md) for the latest security audit and the risks that are accepted. There is no separate PIN or custom database encryption: app-private storage and your device's encryption protect local data. Exported CSV/JSON files are plaintext. Android's file picker can include cloud providers; choose local storage when you want files to stay on your device. Only files you explicitly select are accessed.
+Automatic Android cloud backup and device transfer are disabled in the manifest and extraction rules. The app has no internet permission. Its only permission lets the optional app lock use your fingerprint. Screenshots and the recent-apps preview are blocked in release builds; debug builds allow screenshots for emulator testing. Turn on **Files → Settings → App lock** to require a strong biometric (such as your fingerprint) or your screen lock when the app opens and after a minute in the background. Text fields ask the keyboard not to learn what you type. See [SECURITY.md](SECURITY.md) for the latest security audit and the risks that are accepted. There is no separate PIN or custom database encryption: app-private storage and your device's encryption protect local data. Exported CSV/JSON files are plaintext. Android's file picker can include cloud providers; choose local storage when you want files to stay on your device. Only files you explicitly select are accessed.
 
 ## Build and test
 
@@ -176,10 +186,22 @@ On the current development machine, `scripts/build.ps1` also discovers the tools
 
 Release signing reads `%USERPROFILE%\.pocket-budget\signing.properties`, or the path in `POCKET_BUDGET_SIGNING_PROPERTIES`. Its Java properties are `storeFile` (use forward slashes), `storePassword`, `keyAlias`, and `keyPassword`. Without a signing file, Gradle can create an unsigned release; the PowerShell release script requires signing configuration.
 
-Automated coverage includes exact-cent parsing, strict dates, CSV quoting and delimiters, debit/credit signs, duplicate counts, formula escaping, budget rollover, transfers, transactional rollback, backup restore, master round trips, and screen navigation. Test reports are in `app/build/reports/tests/testDebugUnitTest/`. Android lint reports are in `app/build/reports/`.
+Automated coverage includes exact-cent parsing, strict dates, CSV quoting and delimiters, debit/credit signs, duplicate counts, formula escaping, budget rollover, transfers, splits, recurring transactions, account types during imports, transactional rollback, backup restore, master round trips, the app lock, and screen navigation. Test reports are in `app/build/reports/tests/testDebugUnitTest/`. Android lint reports are in `app/build/reports/`.
 
 Build reference: [Android Gradle Plugin 8.9 compatibility](https://developer.android.com/build/releases/agp-8-9-0-release-notes), [Android SDK tools](https://developer.android.com/studio), and [Robolectric setup](https://robolectric.org/getting-started/).
 
 ## Current scope
 
-This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, category goals or groups, account/category removal or archiving, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.
+Thank Me Later is built for one person's budget on one Android phone and is independent of YNAB. It is in daily use, and every version is published on the Releases page.
+
+Not included:
+
+- **Automatic bank sync.** Bank data comes in only through CSV files you download yourself; there is no Plaid or any other connection.
+- **Sync between devices or with a partner.** One phone holds the budget; move it with a full backup.
+- **Multiple currencies.** One currency per budget, with two decimal places.
+- **Category goals and category groups.** YNAB groups are kept as part of the category name (`Group / Category`).
+- **Deleting or archiving accounts and categories.** They can be renamed and reordered, but not removed or hidden.
+- **YNAB's credit-card payment envelopes.** Card payments are ordinary transfers.
+- **Automatic investment or property values.** Net worth holdings are valued by hand.
+
+Data exists only on the device and in exports you explicitly save.
