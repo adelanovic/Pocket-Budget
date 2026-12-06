@@ -1,43 +1,42 @@
 <resources>
-    <!-- Palette mirrors MainActivity tokens (matches the tangerine launcher icon):
-         INK #24160E, ACCENT #C2410C, ACCENT_BRIGHT #F76707, ACCENT_SOFT #FFEDDF,
-         BG #FAF5F0, SURFACE #FFFFFF, MUTED #6B5A4E, LINE #ECE2D8.
-         Night values live in AppAppearance (BG #171310, SURFACE #261F1A, LINE #3F332B). -->
+    <!-- Palette mirrors AppAppearance (monochrome banking look):
+         day INK #0A0A0A, BG/SURFACE #FFFFFF, MUTED #6B6B6B, LINE #E8E8E6, gold #B8892E;
+         night BG #000000, SURFACE #111111, INK #FFFFFF, LINE #262626, gold #E2C07A. -->
     <style name="AppThemeBase" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorPrimary">#24160E</item>
-        <item name="android:colorPrimaryDark">#24160E</item>
-        <item name="android:colorAccent">#C2410C</item>
-        <item name="android:colorControlActivated">#C2410C</item>
-        <item name="android:colorControlHighlight">#1FC2410C</item>
-        <item name="android:colorControlNormal">#6B5A4E</item>
-        <item name="android:textColorPrimary">#24160E</item>
-        <item name="android:textColorSecondary">#6B5A4E</item>
-        <item name="android:textColorHighlight">#55F76707</item>
+        <item name="android:colorPrimary">#0A0A0A</item>
+        <item name="android:colorPrimaryDark">#0A0A0A</item>
+        <item name="android:colorAccent">#0A0A0A</item>
+        <item name="android:colorControlActivated">#0A0A0A</item>
+        <item name="android:colorControlHighlight">#1F000000</item>
+        <item name="android:colorControlNormal">#6B6B6B</item>
+        <item name="android:textColorPrimary">#0A0A0A</item>
+        <item name="android:textColorSecondary">#6B6B6B</item>
+        <item name="android:textColorHighlight">#55B8892E</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">@color/pb_bg</item>
-        <item name="android:statusBarColor">#FAF5F0</item>
-        <item name="android:navigationBarColor">#24160E</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#0A0A0A</item>
     </style>
     <style name="AppTheme" parent="AppThemeBase" />
     <style name="AppThemeNightBase" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorPrimary">#24160E</item>
-        <item name="android:colorPrimaryDark">#171310</item>
-        <item name="android:colorAccent">#FFAD78</item>
-        <item name="android:colorControlActivated">#FFAD78</item>
-        <item name="android:colorControlHighlight">#24FFAD78</item>
-        <item name="android:colorControlNormal">#C5B5A8</item>
-        <item name="android:textColorPrimary">#F7EDE5</item>
-        <item name="android:textColorSecondary">#C5B5A8</item>
-        <item name="android:colorBackground">#261F1A</item>
-        <item name="android:windowBackground">#171310</item>
-        <item name="android:statusBarColor">#171310</item>
-        <item name="android:navigationBarColor">#171310</item>
+        <item name="android:colorPrimary">#000000</item>
+        <item name="android:colorPrimaryDark">#000000</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:colorControlActivated">#FFFFFF</item>
+        <item name="android:colorControlHighlight">#24FFFFFF</item>
+        <item name="android:colorControlNormal">#9E9E9E</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#9E9E9E</item>
+        <item name="android:colorBackground">#111111</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
     <style name="AppThemeNight" parent="AppThemeNightBase" />
-    <color name="pb_bg">#FAF5F0</color>
+    <color name="pb_bg">#FFFFFF</color>
 </resources>

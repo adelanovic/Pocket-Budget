@@ -98,7 +98,7 @@ public final class WealthActivity extends Activity {
     b.setAllCaps(false);
     b.setTextSize(14);
     b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-    b.setTextColor(primary ? Color.WHITE : ACCENT);
+    b.setTextColor(primary ? MainActivity.ON_ACCENT : ACCENT);
     b.setStateListAnimator(null);
     b.setElevation(0);
     b.setBackground(
@@ -240,14 +240,14 @@ public final class WealthActivity extends Activity {
     breakdown.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(6)));
     long max = Math.max(1, Math.max(now.assets(), now.liabilities));
     bar(breakdown, "Cash & budget accounts", now.cash, max, ACCENT);
-    bar(breakdown, "Investments", now.investments, max, 0xffe8900c);
+    bar(breakdown, "Investments", now.investments, max, MainActivity.ACCENT_BRIGHT);
     bar(
         breakdown,
         "Estimated property value",
         now.property,
         max,
-        AppAppearance.night(this) ? 0xffdca382 : 0xff7c2d12);
-    bar(breakdown, "Other assets", now.other, max, 0xffb3a397);
+        AppAppearance.night(this) ? 0xffd6d6d6 : 0xff3d3d3d);
+    bar(breakdown, "Other assets", now.other, max, 0xff8f8f8f);
     bar(breakdown, "Total debt", now.liabilities, max, RED);
     LinearLayout holdingsHeading = col();
     holdingsHeading.setPadding(dp(4), dp(12), dp(4), 0);

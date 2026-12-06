@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher background: warm tangerine field, lit from the top-left. -->
+<!-- Launcher background: graphite field, lit from the top-left. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
@@ -9,9 +9,9 @@
             <gradient android:type="linear"
                 android:startX="0" android:startY="0"
                 android:endX="108" android:endY="108">
-                <item android:offset="0" android:color="#FFFFA94D" />
-                <item android:offset="0.55" android:color="#FFF76707" />
-                <item android:offset="1" android:color="#FFD9480F" />
+                <item android:offset="0" android:color="#FF3A3A3A" />
+                <item android:offset="0.55" android:color="#FF161616" />
+                <item android:offset="1" android:color="#FF000000" />
             </gradient>
         </aapt:attr>
     </path>
@@ -20,8 +20,8 @@
         <aapt:attr name="android:fillColor">
             <gradient android:type="radial"
                 android:centerX="54" android:centerY="40" android:gradientRadius="46">
-                <item android:offset="0" android:color="#40FFE8CC" />
-                <item android:offset="1" android:color="#00FFE8CC" />
+                <item android:offset="0" android:color="#33FFE9B8" />
+                <item android:offset="1" android:color="#00FFE9B8" />
             </gradient>
         </aapt:attr>
     </path>

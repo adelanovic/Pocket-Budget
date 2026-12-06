@@ -161,7 +161,7 @@ public final class YnabImportActivity extends Activity {
     b.setAllCaps(false);
     b.setTextSize(15);
     b.setTypeface(Ui.medium());
-    b.setTextColor(primary ? Color.WHITE : MainActivity.ACCENT);
+    b.setTextColor(primary ? MainActivity.ON_ACCENT : MainActivity.ACCENT);
     b.setBackground(
         Ui.pressable(
             this,

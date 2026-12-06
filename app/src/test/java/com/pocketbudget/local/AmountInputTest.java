@@ -39,18 +39,18 @@ public class AmountInputTest {
       AppAppearance.night(context, true);
       try (var main = Robolectric.buildActivity(MainActivity.class).setup()) {
         assertTrue(AppAppearance.night(main.get()));
-        assertEquals(0xff171310, MainActivity.BG);
+        assertEquals(0xff000000, MainActivity.BG);
         android.util.TypedValue value = new android.util.TypedValue();
         main.get().getTheme().resolveAttribute(android.R.attr.windowLightStatusBar, value, true);
         assertEquals(0, value.data);
       }
       try (var wealth = Robolectric.buildActivity(WealthActivity.class).setup()) {
-        assertEquals(0xfff7ede5, MainActivity.INK);
+        assertEquals(0xffffffff, MainActivity.INK);
       }
       AppAppearance.night(context, false);
       try (var main = Robolectric.buildActivity(MainActivity.class).setup()) {
-        assertEquals(0xfffaf5f0, MainActivity.BG);
-        assertEquals(0xff24160e, MainActivity.INK);
+        assertEquals(0xffffffff, MainActivity.BG);
+        assertEquals(0xff0a0a0a, MainActivity.INK);
       }
     } finally {
       AppAppearance.night(context, false);

@@ -4,7 +4,7 @@ A personal, native Android envelope-budgeting app. No YNAB account, subscription
 
 ## Screenshots
 
-Native Android screens with synthetic demonstration data. Light and night modes share the orange theme.
+Native Android screens with synthetic demonstration data. A monochrome banking look: true black by default, or white, with gold highlights.
 
 <table>
   <tr>
@@ -15,7 +15,7 @@ Native Android screens with synthetic demonstration data. Light and night modes 
   <tr>
     <td align="center"><strong>Net worth</strong><br><img src="docs/screenshots/net-worth.png" width="260" alt="Net worth, assets, liabilities and balance history"></td>
     <td align="center"><strong>Spending &amp; saving</strong><br><img src="docs/screenshots/spending-saving.png" width="260" alt="Flow diagram showing income, spending and savings transfers"></td>
-    <td align="center"><strong>Night mode</strong><br><img src="docs/screenshots/night-overview.png" width="260" alt="Overview in the dark theme with orange accents"></td>
+    <td align="center"><strong>Night mode</strong><br><img src="docs/screenshots/night-overview.png" width="260" alt="Overview in the black theme"></td>
   </tr>
 </table>
 
@@ -23,7 +23,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.8.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/pocket-budget-0.9.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -72,7 +72,7 @@ After renaming, update your saved master CSV so future imports use the current n
 
 Account balances on Overview include transactions through today. Budget figures include transactions through the selected month's end. Ready to assign equals the total **budget-account** balance through month-end minus all category balances through that month. Tracking accounts imported from YNAB count toward net worth but not the budget. Future months' allocations are not deducted from earlier months. Unassigned spending reduces Ready to assign; categorized spending reduces its envelope. A negative envelope remains negative until covered.
 
-In **Files → Settings**, turn on **Night mode** for dark surfaces with orange accents. The preference stays on this device across app restarts and applies to all app screens and dialogs. The system file picker follows Android's own appearance setting. Transactions, opening balances, and budget assignments use the red/green sign switch; transfers and manual asset valuations remain unsigned amounts with their direction determined by the form.
+The app opens in the black theme. In **Files → Settings**, turn off **Night mode** for the white theme. The preference stays on this device across app restarts and applies to all app screens and dialogs. The system file picker follows Android's own appearance setting. Transactions, opening balances, and budget assignments use the red/green sign switch; transfers and manual asset valuations remain unsigned amounts with their direction determined by the form.
 
 ## Net worth, investments, debt, and property
 

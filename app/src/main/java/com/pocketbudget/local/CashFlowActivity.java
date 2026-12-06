@@ -189,7 +189,7 @@ public final class CashFlowActivity extends Activity {
         style == PRIMARY
             ? MainActivity.ACCENT_FILL
             : style == GHOST ? Color.TRANSPARENT : MainActivity.ACCENT_SOFT;
-    b.setTextColor(style == PRIMARY ? Color.WHITE : MainActivity.ACCENT);
+    b.setTextColor(style == PRIMARY ? MainActivity.ON_ACCENT : MainActivity.ACCENT);
     b.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(Ui.ripple(style == PRIMARY)),

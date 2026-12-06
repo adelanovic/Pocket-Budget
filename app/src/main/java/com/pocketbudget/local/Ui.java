@@ -48,7 +48,7 @@ final class Ui {
     return d;
   }
 
-  /** The warm espresso-to-sienna gradient behind every headline figure. */
+  /** Background behind every headline figure: flat black (a card in day mode). */
   static GradientDrawable hero(Context c) {
     GradientDrawable d =
         new GradientDrawable(
@@ -61,9 +61,16 @@ final class Ui {
     return onDark ? 0x33ffffff : (MainActivity.ACCENT & 0x00ffffff) | 0x24000000;
   }
 
+  /** Ripple that shows on {@code fill}: dark on a light opaque fill, light on a dark one. */
+  static int ripple(int fill, boolean onDark) {
+    if ((fill >>> 24) < 0xc0) return ripple(onDark);
+    int r = (fill >> 16) & 0xff, g = (fill >> 8) & 0xff, b = fill & 0xff;
+    return r * 299 + g * 587 + b * 114 > 128_000 ? 0x24000000 : 0x33ffffff;
+  }
+
   static Drawable pressable(Context c, int fill, int radius, boolean onDark) {
     return new RippleDrawable(
-        ColorStateList.valueOf(ripple(onDark)), fill(c, fill, radius), fill(c, Color.BLACK, radius));
+        ColorStateList.valueOf(ripple(fill, onDark)), fill(c, fill, radius), fill(c, Color.BLACK, radius));
   }
 
   /** Text field background: hairline at rest, accent ring when focused. */
@@ -134,7 +141,7 @@ final class Ui {
       b.setTypeface(medium());
       b.setMaxLines(2);
       b.setStateListAnimator(null);
-      b.setTextColor(on ? Color.WHITE : MainActivity.ACCENT);
+      b.setTextColor(on ? MainActivity.ON_ACCENT : MainActivity.ACCENT);
       b.setBackground(
           pressable(c, on ? MainActivity.ACCENT_FILL : Color.TRANSPARENT, RADIUS_CONTROL - 2, on));
       b.setMinHeight(dp(c, 40));

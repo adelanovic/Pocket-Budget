@@ -33,28 +33,27 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 public final class MainActivity extends Activity {
-  // Palette — shared with other screens (see design notes).
-  // Warm "tangerine pocket" palette, matching the launcher icon (res/drawable/ic_wallet_*.xml).
+  // Palette — shared with other screens. Live values are set in AppAppearance.apply().
   static int INK = 0xff24160e, // primary text
       INK_2 = 0xff7c2d0e, // hero gradient end (burnt sienna)
       MUTED = 0xff6b5a4e, // secondary text (≥4.5:1 on SURFACE and BG)
       LINE = 0xffece2d8, // hairlines, outlines
       BG = 0xfffaf5f0, // app background (warm paper)
       SURFACE = 0xffffffff, // grouped lists, nav bar
-      ACCENT = 0xffc2410c, // burnt orange: filled controls w/ white text, links, active state
+      ACCENT = 0xffc2410c, // links, tonal button text, active state (ink-coloured)
       ACCENT_BRIGHT =
-          0xfff76707, // bright tangerine: decorative only (meters, chart fill, highlights)
+          0xfff76707, // gold: decorative only (meters, chart fill, highlights)
       ACCENT_SOFT = 0xffffeddf, // tonal fills, selected nav pill
-      RED = 0xffb4234a, // negative / overspent / debt (raspberry, kept clear of the orange accent)
+      RED = 0xffb4234a, // negative / overspent / debt
       RED_SOFT = 0xfffce8ee,
-      AMBER = 0xff8a6100, // needs attention (ochre, kept clear of the orange accent)
+      AMBER = 0xff8a6100, // needs attention (ochre)
       AMBER_SOFT = 0xfffff4d1,
       ON_DARK = 0xffebcbb4, // secondary text on INK hero
       ON_DARK_RED = 0xffffa3b4,
       ON_DARK_ACCENT = 0xffffb577;
   static int GREEN = 0xff16733d, GREEN_SOFT = 0xffe5f5eb;
-  static int HERO = 0xff2a170d; // hero gradient start (espresso)
-  static final int ACCENT_FILL = 0xffc2410c;
+  static int HERO = 0xff2a170d; // headline background (black)
+  static int ACCENT_FILL = 0xffc2410c, ON_ACCENT = 0xffffffff;
   private static final int PRIMARY = 0, TONAL = 1, GHOST = 2, LIGHT = 3, GLASS = 4;
   private static final int IMPORT = 10, RESTORE = 11, EXPORT = 12, BACKUP = 13;
   private BudgetDb db;
@@ -409,7 +408,7 @@ public final class MainActivity extends Activity {
 
   private Drawable pressable(int fill, int radius, boolean onDark) {
     GradientDrawable mask = bg(Color.BLACK, radius);
-    return new RippleDrawable(ColorStateList.valueOf(Ui.ripple(onDark)), bg(fill, radius), mask);
+    return new RippleDrawable(ColorStateList.valueOf(Ui.ripple(fill, onDark)), bg(fill, radius), mask);
   }
 
   private void clickable(View v, Runnable action) {
@@ -433,7 +432,7 @@ public final class MainActivity extends Activity {
     switch (style) {
       case PRIMARY:
         fill = ACCENT_FILL;
-        fg = Color.WHITE;
+        fg = ON_ACCENT;
         break;
       case GHOST:
         fill = Color.TRANSPARENT;
@@ -452,7 +451,7 @@ public final class MainActivity extends Activity {
         fg = ACCENT;
     }
     b.setTextColor(fg);
-    b.setBackground(pressable(fill, 14, style == PRIMARY || style == GLASS));
+    b.setBackground(pressable(fill, 24, style == GLASS || style == LIGHT));
     b.setStateListAnimator(null);
     b.setMinHeight(dp(48));
     b.setMinimumHeight(dp(48));
@@ -475,7 +474,7 @@ public final class MainActivity extends Activity {
 
   private ImageButton iconButton(int icon, String description, boolean filled, Runnable action) {
     ImageButton b = new ImageButton(this);
-    b.setImageDrawable(new Glyph(icon, filled ? Color.WHITE : INK, dp(22)));
+    b.setImageDrawable(new Glyph(icon, filled ? ON_ACCENT : INK, dp(22)));
     b.setScaleType(ImageView.ScaleType.CENTER);
     b.setBackground(pressable(filled ? ACCENT_FILL : Color.TRANSPARENT, 24, filled));
     b.setContentDescription(description);
@@ -809,7 +808,7 @@ public final class MainActivity extends Activity {
     strip.setPadding(dp(14), dp(8), dp(10), dp(8));
     strip.setBackground(pressable(0x1affffff, 14, true));
     LinearLayout readyColumn = column();
-    readyColumn.addView(text("Ready to assign", 14, 0xfff8e6d8));
+    readyColumn.addView(text("Ready to assign", 14, ON_DARK));
     readyColumn.addView(
         figure(money(ready), 16, ready < 0 ? ON_DARK_RED : ON_DARK_ACCENT),
         new LinearLayout.LayoutParams(-1, -2));

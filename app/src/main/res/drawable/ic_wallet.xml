@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- minSdk 26: launcher icon is an adaptive icon (tangerine field, cream pocket, gold coin). -->
+<!-- minSdk 26: launcher icon is an adaptive icon (graphite field, white pocket, gold coin). -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_wallet_bg" />
     <foreground android:drawable="@drawable/ic_wallet_fg" />

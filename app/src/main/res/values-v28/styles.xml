@@ -1,13 +1,13 @@
 <resources>
     <style name="AppThemeNight" parent="AppThemeNightBase">
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:navigationBarDividerColor">#3F332B</item>
+        <item name="android:navigationBarDividerColor">#262626</item>
         <item name="android:dialogCornerRadius">24dp</item>
     </style>
     <style name="AppTheme" parent="AppThemeBase">
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:navigationBarDividerColor">#ECE2D8</item>
+        <item name="android:navigationBarDividerColor">#E8E8E6</item>
         <item name="android:dialogCornerRadius">24dp</item>
     </style>
 </resources>

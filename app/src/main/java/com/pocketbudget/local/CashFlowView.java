@@ -24,10 +24,10 @@ final class CashFlowView extends View {
   }
 
   private static final int[] CATEGORY_LIGHT = {
-    0xffc2410c, 0xff8c5a2b, 0xffd9821e, 0xff7c2d12, 0xffa86a1c, 0xffb4532f, 0xff6d4c3d
+    0xff0a0a0a, 0xffb8892e, 0xff5c5c5c, 0xff8a6a2a, 0xff8f8f8f, 0xff3d3d3d, 0xffc9a865
   };
   private static final int[] CATEGORY_DARK = {
-    0xffffad78, 0xffd9a27a, 0xfff6c26b, 0xffe8835a, 0xffe0b98a, 0xffff8f6b, 0xffc9a892
+    0xfff2f2f2, 0xffe2c07a, 0xffa3a3a3, 0xffc9a24f, 0xff6e6e6e, 0xffd6d6d6, 0xfff0dcae
   };
 
   private final CashFlowData.Result data;
@@ -92,7 +92,7 @@ final class CashFlowView extends View {
     return color(data, n, night);
   }
 
-  /** Node color from the live palette; categories cycle a warm ramp in list order. */
+  /** Node color from the live palette; categories cycle a neutral and gold ramp in list order. */
   static int color(CashFlowData.Result data, Node n, boolean night) {
     switch (n.role) {
       case CashFlowData.CATEGORY:
