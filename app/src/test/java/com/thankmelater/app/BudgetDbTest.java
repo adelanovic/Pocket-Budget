@@ -230,6 +230,7 @@ public class BudgetDbTest {
           "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL,date TEXT NOT NULL,account TEXT NOT"
               + " NULL,category TEXT,payee TEXT NOT NULL,memo TEXT NOT NULL,amount INTEGER NOT"
               + " NULL,cleared INTEGER NOT NULL,transfer TEXT NOT NULL)");
+      old.execSQL("CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL)");
       old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Visa','credit_card')");
       old.execSQL("INSERT INTO accounts(name,subtype) VALUES('bank','checking')");
       old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Amex','credit_card')");
@@ -238,6 +239,54 @@ public class BudgetDbTest {
     }
     db = new BudgetDb(app);
     assertEquals(List.of("bank", "Brokerage", "Amex", "Visa"), db.names("accounts"));
+  }
+
+  @Test
+  public void upgradeTurnsSlashNamesIntoGroups() {
+    String old = "\uD83C\uDFE0 Needs / \uD83C\uDFE1 Rent";
+    db.addName("categories", old);
+    db.addName("categories", "Wants / Groceries"); // "Groceries" already exists
+    db.importEntries(List.of(entry("2026-01-02", -90000, old)), true);
+    db.allocate("2026-01", old, 90000);
+    // Rewind to version 6, as an earlier import left it.
+    android.database.sqlite.SQLiteDatabase sql = db.getWritableDatabase();
+    sql.setForeignKeyConstraintsEnabled(false);
+    sql.execSQL("CREATE TABLE c6(name TEXT PRIMARY KEY NOT NULL)");
+    sql.execSQL("INSERT INTO c6 SELECT name FROM categories");
+    sql.execSQL("DROP TABLE categories");
+    sql.execSQL("ALTER TABLE c6 RENAME TO categories");
+    sql.setVersion(6);
+    db.close();
+    db = new BudgetDb(RuntimeEnvironment.getApplication());
+    Map<String, String> groups = db.categoryGroups();
+    assertEquals("Needs", groups.get("Rent"));
+    assertEquals("Wants", groups.get("Wants / Groceries"));
+    assertEquals(-90000, db.activity("2026-01", "Rent"));
+    assertEquals(90000, db.assigned("2026-01", "Rent"));
+    assertFalse(groups.containsKey(old));
+  }
+
+  @Test
+  public void plainNameDropsEmojiAndDecoration() {
+    assertEquals("Needs", BudgetDb.plainName("\uD83C\uDFE0 Needs"));
+    assertEquals("Bills", BudgetDb.plainName("\u2014\u2014 Bills \u2014\u2014"));
+    assertEquals("Kids' stuff", BudgetDb.plainName("\uD83D\uDC68\u200D\uD83D\uDC67 Kids' stuff"));
+    assertEquals("Caf\u00e9 & dining", BudgetDb.plainName("Caf\u00e9 & dining \u2615\uFE0F"));
+    assertEquals("\uD83C\uDF89", BudgetDb.plainName("\uD83C\uDF89"));
+  }
+
+  @Test
+  public void groupsSurviveRenameAndBackup() throws Exception {
+    db.categoryGroup("Groceries", "needs");
+    db.categoryGroup("Housing", "Needs"); // joins the existing spelling
+    db.rename("categories", "Groceries", "Food");
+    assertEquals("needs", db.categoryGroups().get("Food"));
+    assertEquals("needs", db.categoryGroups().get("Housing"));
+    String json = db.backup();
+    db.categoryGroup("Food", "");
+    db.restore(json);
+    assertEquals("needs", db.categoryGroups().get("Food"));
+    assertEquals("", db.categoryGroups().get("Bills"));
   }
 
   @Test

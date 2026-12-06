@@ -118,7 +118,12 @@ public final class YnabImport {
     return group.equalsIgnoreCase("Credit Card Payments");
   }
 
-  private static String category(List<String> header, List<String> row) {
+  /**
+   * The category's plain name. Its YNAB group goes in {@code groups}. When two groups share a
+   * category name, the later one becomes "Name (Group)" so they stay separate envelopes.
+   */
+  private static String category(
+      List<String> header, List<String> row, Map<String, String> groups) {
     String group = cell(header, row, "Category Group", "Master Category"),
         cat = cell(header, row, "Category", "Sub Category");
     if (income(group, cat)
@@ -129,7 +134,25 @@ public final class YnabImport {
       throw new IllegalArgumentException(
           "Split summary row detected; use an export with individual split lines.");
     if (cat.isEmpty()) return "";
-    return group.isEmpty() ? cat : group + " / " + cat;
+    String name = BudgetDb.plainName(cat), plainGroup = BudgetDb.plainName(group);
+    for (int pass = 0; pass < 2; pass++) {
+      String known = null;
+      for (Map.Entry<String, String> g : groups.entrySet())
+        if (g.getKey().equalsIgnoreCase(name)) known = g.getValue();
+      if (known == null) {
+        groups.put(name, plainGroup);
+        return name;
+      }
+      if (known.equalsIgnoreCase(plainGroup)) return keyFor(groups, name);
+      name = name + " (" + plainGroup + ")";
+    }
+    groups.put(name, plainGroup);
+    return name;
+  }
+
+  private static String keyFor(Map<String, String> groups, String name) {
+    for (String key : groups.keySet()) if (key.equalsIgnoreCase(name)) return key;
+    return name;
   }
 
   private static long amount(String text, boolean comma) {
@@ -168,6 +191,8 @@ public final class YnabImport {
     public final Map<String, String> accountKinds = new LinkedHashMap<>();
     public final Map<String, Long> balances = new LinkedHashMap<>();
     public final Set<String> categories = new TreeSet<>();
+    /** Category name to its YNAB group, emoji removed. */
+    public final Map<String, String> categoryGroups = new LinkedHashMap<>();
     public int transferPairs;
   }
 
@@ -216,7 +241,7 @@ public final class YnabImport {
         e.date = date(cell(h, r, "Date"), datePattern);
         e.payee = cell(h, r, "Payee");
         if (e.payee.isEmpty()) e.payee = "YNAB transaction";
-        e.category = kind.equals("budget") ? category(h, r) : "";
+        e.category = kind.equals("budget") ? category(h, r, p.categoryGroups) : "";
         long out = amount(cell(h, r, "Outflow"), decimalComma),
             in = amount(cell(h, r, "Inflow"), decimalComma);
         if (out < 0 || in < 0)
@@ -299,7 +324,7 @@ public final class YnabImport {
             skipped++;
             continue;
           }
-          String cat = category(ph, r);
+          String cat = category(ph, r, p.categoryGroups);
           if (cat.isEmpty()) continue;
           String m = month(cell(ph, r, "Month"));
           if (!seen.add(m + "/" + cat))
@@ -323,8 +348,8 @@ public final class YnabImport {
         "Review every account type. Tracking balances belong in net worth, not Ready to assign.");
     p.warnings.add(
         "Starting balances are imported as transactions. No extra opening balance is added."
-            + " Category groups are preserved as Group / Category names; split lines remain"
-            + " separate entries.");
+            + " YNAB category groups become groups on the Plan tab, and emoji are left out of"
+            + " names. Split lines remain separate entries.");
     p.warnings.add(
         "Available balances and activity are recalculated. YNAB targets, bank connections, and"
             + " credit-card payment automation are not migrated. Compare final account balances"
@@ -380,6 +405,12 @@ public final class YnabImport {
         }
         db.allocate(a.month, category, a.amount);
       }
+      // Group the imported categories, leaving any the user already grouped alone.
+      Map<String, String> grouped = db.categoryGroups();
+      for (Map.Entry<String, String> g : p.categoryGroups.entrySet())
+        for (Map.Entry<String, String> c : grouped.entrySet())
+          if (c.getKey().equalsIgnoreCase(g.getKey()) && c.getValue().isEmpty())
+            db.categoryGroup(c.getKey(), g.getValue());
       sql.setTransactionSuccessful();
     } finally {
       sql.endTransaction();

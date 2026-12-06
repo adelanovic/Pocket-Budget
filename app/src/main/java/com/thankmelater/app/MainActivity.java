@@ -1172,55 +1172,110 @@ public final class MainActivity extends Activity {
             ON_DARK));
 
     section("Categories", "Add category", this::addCategory);
-    LinearLayout list = group(content);
-    List<String> categories = db.names("categories");
-    if (categories.isEmpty()) {
-      LinearLayout empty = item(list, null);
+    Map<String, String> groupOf = db.categoryGroups();
+    if (groupOf.isEmpty()) {
+      LinearLayout empty = item(group(content), null);
       weighted(empty, text("No categories yet. Add one to start assigning money.", 14, MUTED));
+      return;
     }
-    for (String category : categories) {
-      long available = db.available(month.toString(), category);
-      long assigned = db.assigned(month.toString(), category);
-      long activity = db.activity(month.toString(), category);
-      LinearLayout r =
-          item(
-              list,
-              () -> categoryActions(category, available));
-      LinearLayout col = column();
-      LinearLayout top = row();
-      top.setOrientation(LinearLayout.VERTICAL);
-      top.addView(strong(category, 16, INK));
-      TextView availablePill =
-          pill(
-              money(available),
-              available < 0 ? RED_SOFT : available == 0 ? BG : GREEN_SOFT,
-              available < 0 ? RED : available == 0 ? MUTED : GREEN);
-      availablePill.setContentDescription("Available " + money(available));
-      LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
-      pp.topMargin = dp(6);
-      top.addView(availablePill, pp);
-      col.addView(top);
-      TextView meta =
-          text("Assigned " + money(assigned) + "\nActivity " + money(activity), 13, MUTED);
-      meta.setFontFeatureSettings("tnum");
-      col.addView(meta, margins(-1, -2, 6, 0));
-      long spent = Math.max(0, -activity);
-      long pool = spent + Math.max(0, available);
-      int permille = available < 0 ? 1000 : pool <= 0 ? 0 : (int) (spent * 1000 / pool);
-      col.addView(meter(permille, available < 0 ? RED : ACCENT_BRIGHT), margins(-1, dp(6), 10, 2));
-      weighted(r, col);
+    List<String> groups = db.groupNames();
+    if (groups.isEmpty()) {
+      LinearLayout list = group(content);
+      for (String category : groupOf.keySet()) categoryRow(list, category);
+      return;
     }
+    if (groupOf.containsValue("")) groups.add("");
+    for (String g : groups) {
+      List<String> members = new ArrayList<>();
+      long total = 0;
+      for (Map.Entry<String, String> c : groupOf.entrySet())
+        if (c.getValue().equals(g)) {
+          members.add(c.getKey());
+          total += db.available(month.toString(), c.getKey());
+        }
+      LinearLayout header = row();
+      header.setMinimumHeight(dp(40));
+      weighted(header, single(strong(g.isEmpty() ? "No group" : g, 15, INK)));
+      TextView sum = text(money(total), 13, total < 0 ? RED : MUTED);
+      sum.setFontFeatureSettings("tnum");
+      sum.setContentDescription((g.isEmpty() ? "No group" : g) + " available " + money(total));
+      header.addView(sum);
+      content.addView(header, margins(-1, -2, 10, 0));
+      LinearLayout list = group(content);
+      for (String category : members) categoryRow(list, category);
+    }
+  }
+
+  private void categoryRow(LinearLayout list, String category) {
+    long available = db.available(month.toString(), category);
+    long assigned = db.assigned(month.toString(), category);
+    long activity = db.activity(month.toString(), category);
+    LinearLayout r =
+        item(
+            list,
+            () -> categoryActions(category, available));
+    LinearLayout col = column();
+    LinearLayout top = row();
+    top.setOrientation(LinearLayout.VERTICAL);
+    top.addView(strong(category, 16, INK));
+    TextView availablePill =
+        pill(
+            money(available),
+            available < 0 ? RED_SOFT : available == 0 ? BG : GREEN_SOFT,
+            available < 0 ? RED : available == 0 ? MUTED : GREEN);
+    availablePill.setContentDescription("Available " + money(available));
+    LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+    pp.topMargin = dp(6);
+    top.addView(availablePill, pp);
+    col.addView(top);
+    TextView meta =
+        text("Assigned " + money(assigned) + "\nActivity " + money(activity), 13, MUTED);
+    meta.setFontFeatureSettings("tnum");
+    col.addView(meta, margins(-1, -2, 6, 0));
+    long spent = Math.max(0, -activity);
+    long pool = spent + Math.max(0, available);
+    int permille = available < 0 ? 1000 : pool <= 0 ? 0 : (int) (spent * 1000 / pool);
+    col.addView(meter(permille, available < 0 ? RED : ACCENT_BRIGHT), margins(-1, dp(6), 10, 2));
+    weighted(r, col);
   }
 
   private void addCategory() {
     LinearLayout form = column();
     EditText name = field(form, "Category name", "", false);
+    AutoCompleteTextView grp = groupField(form, "");
     dialog(
         "New category",
         form,
         "Add",
         () -> {
-          db.addName("categories", name.getText().toString());
+          String added = name.getText().toString().trim();
+          db.addName("categories", added);
+          db.categoryGroup(added, grp.getText().toString());
+          render();
+        });
+  }
+
+  /** Optional group name, suggesting the groups that already exist. */
+  private AutoCompleteTextView groupField(LinearLayout form, String current) {
+    AutoCompleteTextView grp = new AutoCompleteTextView(this);
+    field(form, "Group (optional)", current, false, grp);
+    grp.setThreshold(0);
+    grp.setAdapter(
+        new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, db.groupNames()));
+    form.addView(
+        text("Groups like Needs, Wants or Bills keep the Plan tab organized.", 13, MUTED));
+    return grp;
+  }
+
+  private void changeGroup(String category) {
+    LinearLayout form = column();
+    AutoCompleteTextView grp = groupField(form, db.categoryGroups().getOrDefault(category, ""));
+    dialog(
+        "Group for " + category,
+        form,
+        "Save",
+        () -> {
+          db.categoryGroup(category, grp.getText().toString());
           render();
         });
   }
@@ -2121,7 +2176,8 @@ public final class MainActivity extends Activity {
             "Set assigned amount",
             "Move money to another category",
             "View transactions",
-            "Rename category"));
+            "Rename category",
+            "Change group"));
     new AlertDialog.Builder(this)
         .setTitle(category + " · " + money(available) + " available")
         .setItems(
@@ -2132,6 +2188,7 @@ public final class MainActivity extends Activity {
               else if (op.equals("Set assigned amount")) allocation(category);
               else if (op.startsWith("Move money")) moveMoney(category, true, Math.max(0, available));
               else if (op.equals("Rename category")) renameCategory(category);
+              else if (op.equals("Change group")) changeGroup(category);
               else {
                 categoryFilter = category;
                 accountFilter = "";

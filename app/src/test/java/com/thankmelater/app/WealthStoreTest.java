@@ -130,6 +130,7 @@ public class WealthStoreTest {
         context.openOrCreateDatabase("pocket-budget.db", 0, null)) {
       legacy.execSQL("CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL)");
       legacy.execSQL("INSERT INTO accounts VALUES('Checking')");
+      legacy.execSQL("CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL)");
       legacy.execSQL(
           "CREATE TABLE entries(id TEXT PRIMARY KEY,date TEXT,account TEXT,category TEXT,payee"
               + " TEXT,memo TEXT,amount INTEGER,cleared INTEGER,transfer TEXT)");

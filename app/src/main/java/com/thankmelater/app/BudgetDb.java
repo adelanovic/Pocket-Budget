@@ -10,7 +10,7 @@ import org.json.*;
 
 public final class BudgetDb extends SQLiteOpenHelper {
   public BudgetDb(Context context) {
-    super(context, "pocket-budget.db", null, 6);
+    super(context, "pocket-budget.db", null, 7);
   }
 
   @Override
@@ -24,7 +24,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
         "CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL DEFAULT"
             + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified',position INTEGER NOT NULL DEFAULT"
             + " 0)");
-    db.execSQL("CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL)");
+    db.execSQL(
+        "CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL,grp TEXT NOT NULL DEFAULT '')");
     db.execSQL(
         "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL,date TEXT NOT NULL,account TEXT NOT NULL"
             + " REFERENCES accounts(name),category TEXT REFERENCES categories(name),payee TEXT NOT"
@@ -58,6 +59,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
       db.execSQL("ALTER TABLE entries ADD COLUMN split TEXT NOT NULL DEFAULT ''");
       createRecurring(db);
     }
+    if (oldVersion < 7) {
+      db.execSQL("ALTER TABLE categories ADD COLUMN grp TEXT NOT NULL DEFAULT ''");
+      splitGroupNames(db);
+    }
   }
 
   private static void createRecurring(SQLiteDatabase db) {
@@ -66,6 +71,65 @@ public final class BudgetDb extends SQLiteOpenHelper {
             + " NOT NULL DEFAULT '',payee TEXT NOT NULL,memo TEXT NOT NULL DEFAULT '',amount"
             + " INTEGER NOT NULL,every TEXT NOT NULL,start TEXT NOT NULL,posted INTEGER NOT NULL"
             + " DEFAULT 0)");
+  }
+
+  /**
+   * Earlier YNAB imports named categories "Group / Category". Turn those into a real group and a
+   * plain name, unless the plain name is already taken.
+   */
+  private static void splitGroupNames(SQLiteDatabase db) {
+    List<String> all = new ArrayList<>();
+    try (Cursor c = db.rawQuery("SELECT name FROM categories", null)) {
+      while (c.moveToNext()) all.add(c.getString(0));
+    }
+    Set<String> taken = new HashSet<>();
+    for (String name : all) taken.add(name.toLowerCase(Locale.ROOT));
+    for (String old : all) {
+      int cut = old.indexOf(" / ");
+      if (cut < 0) continue;
+      String group = plainName(old.substring(0, cut)), name = plainName(old.substring(cut + 3));
+      if (name.isEmpty()) continue;
+      if (!name.equalsIgnoreCase(old) && taken.add(name.toLowerCase(Locale.ROOT))) {
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        db.insertOrThrow("categories", null, v);
+        for (String table : new String[] {"entries", "allocations", "recurring"})
+          db.execSQL(
+              "UPDATE " + table + " SET category=? WHERE category=?", new Object[] {name, old});
+        db.delete("categories", "name=?", new String[] {old});
+        taken.remove(old.toLowerCase(Locale.ROOT));
+      } else name = old;
+      db.execSQL("UPDATE categories SET grp=? WHERE name=?", new Object[] {group, name});
+    }
+  }
+
+  /**
+   * Removes emoji and decoration from an imported name ("🏠 Needs" becomes "Needs"). Returns the
+   * trimmed original if nothing readable would be left.
+   */
+  public static String plainName(String name) {
+    name = name == null ? "" : name.trim();
+    StringBuilder b = new StringBuilder();
+    name.codePoints()
+        .forEach(
+            cp -> {
+              int type = Character.getType(cp);
+              boolean decoration =
+                  type == Character.OTHER_SYMBOL
+                      || type == Character.MODIFIER_SYMBOL
+                      || type == Character.FORMAT
+                      || type == Character.PRIVATE_USE
+                      || type == Character.SURROGATE
+                      || (cp >= 0xFE00 && cp <= 0xFE0F)
+                      || cp == 0x20E3
+                      || (cp >= 0xE0020 && cp <= 0xE007F);
+              b.appendCodePoint(decoration ? ' ' : cp);
+            });
+    String plain =
+        b.toString()
+            .replaceAll("\\s+", " ")
+            .replaceAll("^[\\s\\-–—|:•·_=~*.,]+|[\\s\\-–—|:•·_=~*,]+$", "");
+    return plain.isEmpty() ? name : plain;
   }
 
   /** Orders accounts by type, then name: the order used before custom ordering existed. */
@@ -189,6 +253,9 @@ public final class BudgetDb extends SQLiteOpenHelper {
             new Object[] {"Transfer from " + newName, "Transfer from " + oldName});
       } else {
         sql.execSQL(
+            "UPDATE categories SET grp=(SELECT grp FROM categories WHERE name=?) WHERE name=?",
+            new Object[] {oldName, newName});
+        sql.execSQL(
             "UPDATE entries SET category=? WHERE category=?", new Object[] {newName, oldName});
         sql.execSQL(
             "UPDATE allocations SET category=? WHERE category=?", new Object[] {newName, oldName});
@@ -200,6 +267,37 @@ public final class BudgetDb extends SQLiteOpenHelper {
     } finally {
       sql.endTransaction();
     }
+  }
+
+  /** Category name to group name; ungrouped categories map to "". */
+  public Map<String, String> categoryGroups() {
+    Map<String, String> groups = new LinkedHashMap<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery("SELECT name,grp FROM categories ORDER BY name COLLATE NOCASE", null)) {
+      while (c.moveToNext()) groups.put(c.getString(0), c.getString(1));
+    }
+    return groups;
+  }
+
+  /** Group names in display order: alphabetical, without the empty "no group". */
+  public List<String> groupNames() {
+    Set<String> seen = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    for (String g : categoryGroups().values()) if (!g.isEmpty()) seen.add(g);
+    return new ArrayList<>(seen);
+  }
+
+  /** Puts a category in a group; an empty group removes it from its group. */
+  public void categoryGroup(String category, String group) {
+    group = group == null ? "" : group.trim();
+    if (group.length() > 100)
+      throw new IllegalArgumentException("Enter a group name up to 100 characters.");
+    // Reuse an existing group's spelling so "needs" joins "Needs".
+    for (String g : groupNames()) if (g.equalsIgnoreCase(group)) group = g;
+    if (!names("categories").contains(category))
+      throw new IllegalArgumentException("That category no longer exists.");
+    getWritableDatabase()
+        .execSQL("UPDATE categories SET grp=? WHERE name=?", new Object[] {group, category});
   }
 
   /** Saves a new account order. {@code order} must list every account exactly once. */
@@ -731,7 +829,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject();
     // The format tag predates the rename and stays, so every backup ever saved still restores.
     root.put("format", "pocket-budget");
-    root.put("version", 6);
+    root.put("version", 7);
     root.put("currency", currency());
     root.put("accounts", new JSONArray(names("accounts")));
     JSONObject accountKinds = new JSONObject();
@@ -741,6 +839,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
     for (String account : names("accounts")) subtypes.put(account, accountSubtype(account));
     root.put("account_subtypes", subtypes);
     root.put("categories", new JSONArray(names("categories")));
+    JSONObject groups = new JSONObject();
+    for (Map.Entry<String, String> g : categoryGroups().entrySet())
+      if (!g.getValue().isEmpty()) groups.put(g.getKey(), g.getValue());
+    root.put("category_groups", groups);
     JSONArray rows = new JSONArray();
     for (Entry e : entries()) {
       JSONObject r = new JSONObject();
@@ -792,7 +894,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject(json);
     if (!root.getString("format").equals("pocket-budget")
         || root.getInt("version") < 1
-        || root.getInt("version") > 6)
+        || root.getInt("version") > 7)
       throw new IllegalArgumentException("Unsupported backup format.");
     SQLiteDatabase db = getWritableDatabase();
     db.beginTransaction();
@@ -809,6 +911,12 @@ public final class BudgetDb extends SQLiteOpenHelper {
         for (int i = 0; i < names.length(); i++) addName(table, names.getString(i));
       }
       currency(root.getString("currency"));
+      JSONObject groups = root.optJSONObject("category_groups");
+      if (groups != null)
+        for (Iterator<String> it = groups.keys(); it.hasNext(); ) {
+          String category = it.next();
+          categoryGroup(category, groups.getString(category));
+        }
       if (root.getInt("version") >= 3)
         for (String account : names("accounts"))
           accountKind(account, root.getJSONObject("account_kinds").getString(account));

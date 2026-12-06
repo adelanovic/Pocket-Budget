@@ -89,7 +89,8 @@ public class YnabImportTest {
     assertEquals(65000, db.scalar("SELECT SUM(amount) FROM entries WHERE account=?", "Checking"));
     assertEquals(520000, db.scalar("SELECT SUM(amount) FROM entries WHERE account=?", "Fund"));
     assertEquals(70000, db.ready("2025-01"));
-    assertEquals(5000, db.available("2025-01", "Living / Food"));
+    assertEquals(5000, db.available("2025-01", "Food"));
+    assertEquals("Living", db.categoryGroups().get("Food"));
     assertEquals(595000, new WealthStore(db).snapshot("2025-01-31").net());
     assertEquals("investment", db.accountKind("Fund"));
   }
@@ -166,12 +167,34 @@ public class YnabImportTest {
 
   @Test
   public void allocationConflictRollsBackNewAccounts() {
-    db.addName("categories", "Living / Food");
-    db.allocate("2025-01", "Living / Food", 12300);
+    db.addName("categories", "Food");
+    db.allocate("2025-01", "Food", 12300);
     assertThrows(
         IllegalArgumentException.class, () -> YnabImport.commit(db, preview(REGISTER, PLAN)));
     assertTrue(db.names("accounts").isEmpty());
     assertTrue(db.entries().isEmpty());
-    assertEquals(12300, db.assigned("2025-01", "Living / Food"));
+    assertEquals(12300, db.assigned("2025-01", "Food"));
+  }
+
+  @Test
+  public void groupsBecomeRealGroupsWithoutEmoji() {
+    String register =
+        HEADER
+            + "Checking,,01/01/2025,Job,Inflow,Ready to Assign,,0,1000,Cleared\n"
+            + "Checking,,01/02/2025,Gas,\uD83C\uDFE0 Needs,\uD83D\uDE97 Transportation,,40,0,Cleared\n"
+            + "Checking,,01/03/2025,Bowling,\uD83D\uDE0E Wants,Misc,,20,0,Cleared\n"
+            + "Checking,,01/04/2025,Tape,\uD83C\uDFE0 Needs,Misc,,5,0,Cleared\n"
+            + "Checking,,01/05/2025,Phone,\u2014 Bills \u2014,\uD83D\uDCF1\uFE0F Phone,,60,0,Cleared\n";
+    YnabImport.Preview p = preview(register, null);
+    assertEquals(Collections.emptyList(), p.errors);
+    YnabImport.commit(db, p);
+    Map<String, String> groups = db.categoryGroups();
+    assertEquals("Needs", groups.get("Transportation"));
+    assertEquals("Wants", groups.get("Misc"));
+    assertEquals("Needs", groups.get("Misc (Needs)"));
+    assertEquals("Bills", groups.get("Phone"));
+    assertEquals(List.of("Bills", "Needs", "Wants"), db.groupNames());
+    assertEquals(-4000, db.activity("2025-01", "Transportation"));
+    for (String name : db.names("categories")) assertFalse(name, name.contains(" / "));
   }
 }
