@@ -1,0 +1,436 @@
+package com.pocketbudget.local;
+
+import android.content.*;
+import android.database.Cursor;
+import android.database.sqlite.*;
+import com.pocketbudget.local.Finance.Entry;
+import java.time.YearMonth;
+import java.util.*;
+import org.json.*;
+
+public final class BudgetDb extends SQLiteOpenHelper {
+  public BudgetDb(Context context) {
+    super(context, "pocket-budget.db", null, 4);
+  }
+
+  @Override
+  public void onConfigure(SQLiteDatabase db) {
+    db.setForeignKeyConstraintsEnabled(true);
+  }
+
+  @Override
+  public void onCreate(SQLiteDatabase db) {
+    db.execSQL(
+        "CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL DEFAULT"
+            + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified')");
+    db.execSQL("CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL)");
+    db.execSQL(
+        "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL,date TEXT NOT NULL,account TEXT NOT NULL"
+            + " REFERENCES accounts(name),category TEXT REFERENCES categories(name),payee TEXT NOT"
+            + " NULL,memo TEXT NOT NULL,amount INTEGER NOT NULL,cleared INTEGER NOT NULL,transfer"
+            + " TEXT NOT NULL)");
+    db.execSQL("CREATE INDEX entries_date ON entries(date)");
+    db.execSQL(
+        "CREATE TABLE allocations(month TEXT NOT NULL,category TEXT NOT NULL REFERENCES"
+            + " categories(name),amount INTEGER NOT NULL,PRIMARY KEY(month,category))");
+    db.execSQL("CREATE TABLE settings(name TEXT PRIMARY KEY,value TEXT NOT NULL)");
+    db.execSQL("INSERT INTO settings VALUES('currency','USD')");
+    WealthStore.createTables(db);
+    for (String name :
+        new String[] {"Housing", "Groceries", "Transport", "Bills", "Personal", "Savings"})
+      addName(db, "categories", name);
+  }
+
+  @Override
+  public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+    if (oldVersion < 2) WealthStore.createTables(db);
+    if (oldVersion < 3)
+      db.execSQL("ALTER TABLE accounts ADD COLUMN kind TEXT NOT NULL DEFAULT 'budget'");
+    if (oldVersion < 4)
+      db.execSQL("ALTER TABLE accounts ADD COLUMN subtype TEXT NOT NULL DEFAULT 'unspecified'");
+  }
+
+  private static void addName(SQLiteDatabase db, String table, String name) {
+    ContentValues v = new ContentValues();
+    v.put("name", name);
+    db.insertOrThrow(table, null, v);
+  }
+
+  public List<String> names(String table) {
+    if (!table.equals("accounts") && !table.equals("categories"))
+      throw new IllegalArgumentException();
+    List<String> names = new ArrayList<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery("SELECT name FROM " + table + " ORDER BY name COLLATE NOCASE", null)) {
+      while (c.moveToNext()) names.add(c.getString(0));
+    }
+    return names;
+  }
+
+  public void addName(String table, String name) {
+    if (!table.equals("accounts") && !table.equals("categories"))
+      throw new IllegalArgumentException();
+    name = name.trim();
+    if (name.isEmpty() || name.length() > 100)
+      throw new IllegalArgumentException("Enter a name up to 100 characters.");
+    addName(getWritableDatabase(), table, name);
+  }
+
+  public String currency() {
+    try (Cursor c =
+        getReadableDatabase().rawQuery("SELECT value FROM settings WHERE name='currency'", null)) {
+      c.moveToFirst();
+      return c.getString(0);
+    }
+  }
+
+  public String accountKind(String name) {
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery("SELECT kind FROM accounts WHERE name=?", new String[] {name})) {
+      if (!c.moveToFirst()) throw new IllegalArgumentException("Unknown account");
+      return c.getString(0);
+    }
+  }
+
+  public void accountKind(String name, String kind) {
+    if (!Arrays.asList("budget", "investment", "debt", "asset").contains(kind))
+      throw new IllegalArgumentException("Invalid account type");
+    getWritableDatabase()
+        .execSQL("UPDATE accounts SET kind=? WHERE name=?", new Object[] {kind, name});
+  }
+
+  public void currency(String code) {
+    Currency currency = Currency.getInstance(code);
+    if (currency.getDefaultFractionDigits() != 2)
+      throw new IllegalArgumentException("Choose a currency with two decimal places.");
+    getWritableDatabase()
+        .execSQL("UPDATE settings SET value=? WHERE name='currency'", new Object[] {code});
+  }
+
+  public String accountSubtype(String name) {
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery("SELECT subtype FROM accounts WHERE name=?", new String[] {name})) {
+      if (!c.moveToFirst()) throw new IllegalArgumentException("Unknown account");
+      return c.getString(0);
+    }
+  }
+
+  public void accountSubtype(String name, String type) {
+    if (!AccountTypes.IDS.contains(type))
+      throw new IllegalArgumentException("Invalid account type");
+    getWritableDatabase()
+        .execSQL("UPDATE accounts SET subtype=? WHERE name=?", new Object[] {type, name});
+  }
+
+  public List<Entry> entries() {
+    List<Entry> list = new ArrayList<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT"
+                    + " id,date,account,COALESCE(category,''),payee,memo,amount,cleared,transfer,(SELECT"
+                    + " kind FROM accounts WHERE name=entries.account) FROM entries ORDER BY date"
+                    + " DESC,rowid DESC",
+                null)) {
+      while (c.moveToNext()) {
+        Entry e = new Entry();
+        e.id = c.getString(0);
+        e.date = c.getString(1);
+        e.account = c.getString(2);
+        e.category = c.getString(3);
+        e.payee = c.getString(4);
+        e.memo = c.getString(5);
+        e.amount = c.getLong(6);
+        e.cleared = c.getInt(7) == 1;
+        e.transfer = c.getString(8);
+        e.accountKind = c.getString(9);
+        list.add(e);
+      }
+    }
+    return list;
+  }
+
+  private void put(SQLiteDatabase db, Entry e) {
+    Finance.date(e.date, "uuuu-MM-dd");
+    Finance.cents(Finance.decimal(e.amount), false);
+    if (e.id.trim().isEmpty() || e.account.trim().isEmpty() || e.payee.trim().isEmpty())
+      throw new IllegalArgumentException("Account and payee are required.");
+    if (!e.transfer.isEmpty() && !e.category.isEmpty())
+      throw new IllegalArgumentException("Transfers cannot have a category.");
+    ContentValues v = new ContentValues();
+    v.put("id", e.id);
+    v.put("date", e.date);
+    v.put("account", e.account);
+    if (e.category.isEmpty()) v.putNull("category");
+    else v.put("category", e.category);
+    v.put("payee", e.payee);
+    v.put("memo", e.memo);
+    v.put("amount", e.amount);
+    v.put("cleared", e.cleared ? 1 : 0);
+    v.put("transfer", e.transfer);
+    db.insertOrThrow("entries", null, v);
+  }
+
+  public void save(Entry e, boolean replace) {
+    SQLiteDatabase db = getWritableDatabase();
+    db.beginTransaction();
+    try {
+      if (replace) db.delete("entries", "id=?", new String[] {e.id});
+      put(db, e);
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
+  }
+
+  public void importEntries(List<Entry> entries, boolean createNames) {
+    SQLiteDatabase db = getWritableDatabase();
+    db.beginTransaction();
+    try {
+      Set<String> accounts = new HashSet<>(names("accounts")),
+          categories = new HashSet<>(names("categories"));
+      for (Entry e : entries) {
+        if (createNames && accounts.add(e.account)) {
+          addName(db, "accounts", e.account);
+          accountKind(e.account, e.accountKind);
+          accountSubtype(e.account, e.accountSubtype);
+        }
+        if (createNames && !e.category.isEmpty() && categories.add(e.category))
+          addName(db, "categories", e.category);
+        put(db, e);
+      }
+      validateTransfers(entries());
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
+  }
+
+  public void delete(Entry e) {
+    getWritableDatabase()
+        .delete(
+            "entries",
+            e.transfer.isEmpty() ? "id=?" : "transfer=?",
+            new String[] {e.transfer.isEmpty() ? e.id : e.transfer});
+  }
+
+  public void cleared(Entry e) {
+    getWritableDatabase()
+        .execSQL("UPDATE entries SET cleared=? WHERE id=?", new Object[] {e.cleared ? 0 : 1, e.id});
+  }
+
+  public void allocate(String month, String category, long amount) {
+    YearMonth.parse(month);
+    ContentValues v = new ContentValues();
+    v.put("month", month);
+    v.put("category", category);
+    v.put("amount", amount);
+    getWritableDatabase()
+        .insertWithOnConflict("allocations", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+  }
+
+  public long scalar(String sql, String... args) {
+    try (Cursor c = getReadableDatabase().rawQuery(sql, args)) {
+      return c.moveToFirst() ? c.getLong(0) : 0;
+    }
+  }
+
+  public long assigned(String month, String category) {
+    return scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM allocations WHERE month=? AND category=?",
+        month,
+        category);
+  }
+
+  public long available(String month, String category) {
+    return scalar(
+            "SELECT COALESCE(SUM(amount),0) FROM allocations WHERE month<=? AND category=?",
+            month,
+            category)
+        + scalar(
+            "SELECT COALESCE(SUM(amount),0) FROM entries WHERE date<=? AND category=? AND account"
+                + " IN (SELECT name FROM accounts WHERE kind='budget')",
+            YearMonth.parse(month).atEndOfMonth().toString(),
+            category);
+  }
+
+  public long activity(String month, String category) {
+    return scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM entries WHERE substr(date,1,7)=? AND category=? AND"
+            + " account IN (SELECT name FROM accounts WHERE kind='budget')",
+        month,
+        category);
+  }
+
+  public long total(String through) {
+    return scalar("SELECT COALESCE(SUM(amount),0) FROM entries WHERE date<=?", through);
+  }
+
+  public long ready(String month) {
+    long total =
+        scalar(
+            "SELECT COALESCE(SUM(amount),0) FROM entries WHERE date<=? AND account IN (SELECT name"
+                + " FROM accounts WHERE kind='budget')",
+            YearMonth.parse(month).atEndOfMonth().toString());
+    for (String category : names("categories")) total -= available(month, category);
+    return total;
+  }
+
+  public String masterCsv() {
+    StringBuilder out = new StringBuilder(CsvImport.MASTER_HEADER + "\r\n");
+    for (Entry e : entries()) {
+      out.append(Finance.csvCell(e.id))
+          .append(',')
+          .append(e.date)
+          .append(',')
+          .append(Finance.csvCell(e.account))
+          .append(',')
+          .append(Finance.csvCell(e.category))
+          .append(',')
+          .append(Finance.csvCell(e.payee))
+          .append(',')
+          .append(Finance.csvCell(e.memo))
+          .append(',')
+          .append(Finance.decimal(e.amount))
+          .append(',')
+          .append(e.cleared)
+          .append(',')
+          .append(Finance.csvCell(e.transfer))
+          .append(',')
+          .append(accountKind(e.account))
+          .append(',')
+          .append(accountSubtype(e.account))
+          .append("\r\n");
+    }
+    return out.toString();
+  }
+
+  public String backup() throws JSONException {
+    JSONObject root = new JSONObject();
+    root.put("format", "pocket-budget");
+    root.put("version", 4);
+    root.put("currency", currency());
+    root.put("accounts", new JSONArray(names("accounts")));
+    JSONObject accountKinds = new JSONObject();
+    for (String account : names("accounts")) accountKinds.put(account, accountKind(account));
+    root.put("account_kinds", accountKinds);
+    JSONObject subtypes = new JSONObject();
+    for (String account : names("accounts")) subtypes.put(account, accountSubtype(account));
+    root.put("account_subtypes", subtypes);
+    root.put("categories", new JSONArray(names("categories")));
+    JSONArray rows = new JSONArray();
+    for (Entry e : entries()) {
+      JSONObject r = new JSONObject();
+      r.put("id", e.id);
+      r.put("date", e.date);
+      r.put("account", e.account);
+      r.put("category", e.category);
+      r.put("payee", e.payee);
+      r.put("memo", e.memo);
+      r.put("amount", e.amount);
+      r.put("cleared", e.cleared);
+      r.put("transfer", e.transfer);
+      rows.put(r);
+    }
+    root.put("entries", rows);
+    JSONArray allocations = new JSONArray();
+    try (Cursor c =
+        getReadableDatabase().rawQuery("SELECT month,category,amount FROM allocations", null)) {
+      while (c.moveToNext()) {
+        JSONObject r = new JSONObject();
+        r.put("month", c.getString(0));
+        r.put("category", c.getString(1));
+        r.put("amount", c.getLong(2));
+        allocations.put(r);
+      }
+    }
+    root.put("allocations", allocations);
+    new WealthStore(this).writeBackup(root);
+    return root.toString(2);
+  }
+
+  public void restore(String json) throws JSONException {
+    JSONObject root = new JSONObject(json);
+    if (!root.getString("format").equals("pocket-budget")
+        || root.getInt("version") < 1
+        || root.getInt("version") > 4)
+      throw new IllegalArgumentException("Unsupported backup format.");
+    SQLiteDatabase db = getWritableDatabase();
+    db.beginTransaction();
+    try {
+      db.delete("wealth_values", null, null);
+      db.delete("wealth_items", null, null);
+      db.delete("entries", null, null);
+      db.delete("allocations", null, null);
+      db.delete("accounts", null, null);
+      db.delete("categories", null, null);
+      for (String table : new String[] {"accounts", "categories"}) {
+        JSONArray names = root.getJSONArray(table);
+        for (int i = 0; i < names.length(); i++) addName(table, names.getString(i));
+      }
+      currency(root.getString("currency"));
+      if (root.getInt("version") >= 3)
+        for (String account : names("accounts"))
+          accountKind(account, root.getJSONObject("account_kinds").getString(account));
+      JSONArray rows = root.getJSONArray("entries");
+      if (root.getInt("version") >= 4)
+        for (String account : names("accounts"))
+          accountSubtype(account, root.getJSONObject("account_subtypes").getString(account));
+      List<Entry> restored = new ArrayList<>();
+      for (int i = 0; i < rows.length(); i++) {
+        JSONObject r = rows.getJSONObject(i);
+        Entry e = new Entry();
+        e.id = r.getString("id");
+        e.date = r.getString("date");
+        e.account = r.getString("account");
+        e.category = r.getString("category");
+        e.payee = r.getString("payee");
+        e.memo = r.getString("memo");
+        e.amount = integer(r, "amount");
+        e.cleared = r.getBoolean("cleared");
+        e.transfer = r.getString("transfer");
+        put(db, e);
+        restored.add(e);
+      }
+      validateTransfers(restored);
+      JSONArray allocations = root.getJSONArray("allocations");
+      Set<String> seen = new HashSet<>();
+      for (int i = 0; i < allocations.length(); i++) {
+        JSONObject a = allocations.getJSONObject(i);
+        String month = a.getString("month"), category = a.getString("category");
+        if (!seen.add(month + "/" + category))
+          throw new IllegalArgumentException("Duplicate allocation in backup.");
+        long amount = integer(a, "amount");
+        Finance.cents(Finance.decimal(amount), false);
+        allocate(month, category, amount);
+      }
+      if (root.getInt("version") >= 2) new WealthStore(this).readBackup(root);
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
+    }
+  }
+
+  private static long integer(JSONObject object, String key) throws JSONException {
+    Object value = object.get(key);
+    if (!(value instanceof Integer) && !(value instanceof Long))
+      throw new IllegalArgumentException("Backup amounts must be integer cents.");
+    return ((Number) value).longValue();
+  }
+
+  public static void validateTransfers(List<Entry> entries) {
+    Map<String, List<Entry>> groups = new HashMap<>();
+    for (Entry e : entries)
+      if (!e.transfer.isEmpty()) groups.computeIfAbsent(e.transfer, k -> new ArrayList<>()).add(e);
+    for (List<Entry> pair : groups.values())
+      if (pair.size() != 2
+          || pair.get(0).amount + pair.get(1).amount != 0
+          || pair.get(0).account.equals(pair.get(1).account)
+          || !pair.get(0).date.equals(pair.get(1).date))
+        throw new IllegalArgumentException(
+            "A transfer needs two opposite entries in different accounts on the same date.");
+  }
+}

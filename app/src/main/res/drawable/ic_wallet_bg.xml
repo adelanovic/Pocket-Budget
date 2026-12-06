@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher background: warm tangerine field, lit from the top-left. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="0" android:startY="0"
+                android:endX="108" android:endY="108">
+                <item android:offset="0" android:color="#FFFFA94D" />
+                <item android:offset="0.55" android:color="#FFF76707" />
+                <item android:offset="1" android:color="#FFD9480F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- soft warm glow behind the coin -->
+    <path android:pathData="M54,40m-46,0a46,46 0,1 1,92 0a46,46 0,1 1,-92 0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial"
+                android:centerX="54" android:centerY="40" android:gradientRadius="46">
+                <item android:offset="0" android:color="#40FFE8CC" />
+                <item android:offset="1" android:color="#00FFE8CC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

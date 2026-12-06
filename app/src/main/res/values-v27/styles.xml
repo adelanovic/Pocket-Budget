@@ -1,0 +1,9 @@
+<resources>
+    <style name="AppThemeNight" parent="AppThemeNightBase">
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="AppTheme" parent="AppThemeBase">
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+    </style>
+</resources>

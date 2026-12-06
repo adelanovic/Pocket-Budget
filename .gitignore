@@ -1,0 +1,16 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.p12
+signing.properties
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+.idea/
+*.iml
+dist/
+artifacts/

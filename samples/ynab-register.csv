@@ -1,0 +1,8 @@
+Account,Flag,Date,Payee,Category Group,Category,Memo,Outflow,Inflow,Cleared
+Demo Checking,,01/01/2025,Starting Balance,Inflow,Ready to Assign,,0,1000,Cleared
+Demo Checking,,01/02/2025,Shop,Living,Food,,50,0,Cleared
+Demo Checking,,01/03/2025,Transfer : Demo Savings,,,,100,0,Cleared
+Demo Savings,,01/03/2025,Transfer : Demo Checking,,,,0,100,Cleared
+Demo Fund,,01/01/2025,Starting Balance,,,,0,5000,Reconciled
+Demo Checking,,01/04/2025,Transfer : Demo Fund,Future,Investing,,200,0,Cleared
+Demo Fund,,01/04/2025,Transfer : Demo Checking,,,,0,200,Cleared

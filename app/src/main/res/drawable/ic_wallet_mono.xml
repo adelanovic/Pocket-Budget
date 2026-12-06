@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13 themed-icon layer: single-tone silhouette of the coin + pocket.
+     Only alpha matters; shapes are separated by real gaps / even-odd cut-outs
+     so the motif stays legible when the system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.9" android:scaleY="0.9"
+        android:pivotX="54" android:pivotY="55">
+    <!-- coin, cut flat where it slips into the pocket, with an engraved ring -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M44.25,44A12,12 0,1 1,63.75 44Z M54,37m-6.8,0a6.8,6.8 0,1 0,13.6 0a6.8,6.8 0,1 0,-13.6 0 M54,37m-4.6,0a4.6,4.6 0,1 0,9.2 0a4.6,4.6 0,1 0,-9.2 0" />
+    <!-- pocket with the hem line cut out -->
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M30,46Q54,58 78,46V64C78,75 67.3,82 54,82C40.7,82 30,75 30,64Z M34.5,50.8Q54,60.8 73.5,50.8L73.5,53.2Q54,63.2 34.5,53.2Z" />
+    </group>
+</vector>

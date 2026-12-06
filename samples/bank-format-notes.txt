@@ -1,0 +1,27 @@
+Bank-format examples — synthetic transactions, not bank-issued exports
+
+All names, account placeholders, dates and amounts in these two files were
+invented for this app. Their column layouts are based on public format examples.
+They do not certify compatibility with your current account's export.
+
+amex-format-synthetic.csv
+Format evidence: https://github.com/jmcameron/amex2qif/blob/master/amexcsv2qif
+The new3 parser reads date, description, card member, account, amount and
+negates the amount. AMEX formats vary; this represents that variant only.
+Map Date, Description, Amount. Date format M/d/uuuu. Reverse amounts: ON.
+
+chase-format-synthetic.csv
+Format evidence: https://forum.manager.io/t/credit-card-download-transaction-vs-posting-date-reconcile-problem/58134/8
+A firsthand CSV example includes Card, Transaction Date, Post Date,
+Description, Category, Type, Amount, Memo. Other exports may omit Card.
+Map Transaction Date, Description, Amount. Date format M/d/uuuu.
+Reverse amounts: OFF. Memo is optional. Bank category is not auto-mapped.
+
+Try each in a separate demo account with zero opening balance on 2026-11-01.
+Each file has four rows: purchases 82.40 and 17.60, refund 10.00, payment 50.00.
+Expected total change after import: -40.00. Do not also enter the payment
+manually; this sample already includes it. These are overlapping examples,
+not two different sets of spending.
+
+No reliable public native KeyBank personal-checking CSV sample was located.
+Do not label generic checking samples as verified KeyBank exports.

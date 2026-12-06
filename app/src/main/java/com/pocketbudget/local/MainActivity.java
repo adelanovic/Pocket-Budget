@@ -1,0 +1,1842 @@
+package com.pocketbudget.local;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ApplicationInfo;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.*;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
+import com.pocketbudget.local.Finance.Entry;
+import java.io.*;
+import java.nio.charset.*;
+import java.text.NumberFormat;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+public final class MainActivity extends Activity {
+  // Palette — shared with other screens (see design notes).
+  // Warm "tangerine pocket" palette, matching the launcher icon (res/drawable/ic_wallet_*.xml).
+  static int INK = 0xff24160e, // primary text
+      INK_2 = 0xff6a2a0c, // hero gradient end (burnt sienna)
+      MUTED = 0xff6b5a4e, // secondary text (≥4.5:1 on SURFACE and BG)
+      LINE = 0xffece2d8, // hairlines, outlines
+      BG = 0xfffaf5f0, // app background (warm paper)
+      SURFACE = 0xffffffff, // grouped lists, nav bar
+      ACCENT = 0xffc2410c, // burnt orange: filled controls w/ white text, inflows, active (≥5:1 vs
+      // white)
+      ACCENT_BRIGHT =
+          0xfff76707, // bright tangerine: decorative only (meters, chart fill, highlights)
+      ACCENT_SOFT = 0xffffeddf, // tonal fills, selected nav pill
+      RED = 0xffb4234a, // negative / overspent / debt (raspberry, kept clear of the orange accent)
+      RED_SOFT = 0xfffce8ee,
+      AMBER = 0xff8a6100, // needs attention (ochre, kept clear of the orange accent)
+      AMBER_SOFT = 0xfffff4d1,
+      ON_DARK = 0xffebcbb4, // secondary text on INK hero
+      ON_DARK_RED = 0xffffa3b4,
+      ON_DARK_ACCENT = 0xffffb577;
+  static int GREEN = 0xff16733d, GREEN_SOFT = 0xffe5f5eb;
+  static final int HERO = 0xff24160e, ACCENT_FILL = 0xffc2410c;
+  private static final int PRIMARY = 0, TONAL = 1, GHOST = 2, LIGHT = 3, GLASS = 4;
+  private static final int IMPORT = 10, RESTORE = 11, EXPORT = 12, BACKUP = 13;
+  private BudgetDb db;
+  private LinearLayout content;
+  private int tab = 0;
+  private YearMonth month = YearMonth.now();
+  private String search = "";
+  private boolean onlyUncategorized = false;
+  private String importText = "";
+
+  @Override
+  public void onCreate(Bundle state) {
+    AppAppearance.apply(this);
+    super.onCreate(state);
+    db = new BudgetDb(this);
+    if (state != null) {
+      tab = state.getInt("tab");
+      month = YearMonth.parse(state.getString("month", month.toString()));
+    }
+    // Release builds block screenshots/recents previews; debuggable builds allow emulator review.
+    if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0)
+      getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    render();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle out) {
+    super.onSaveInstanceState(out);
+    out.putInt("tab", tab);
+    out.putString("month", month.toString());
+  }
+
+  @Override
+  protected void onDestroy() {
+    db.close();
+    super.onDestroy();
+  }
+
+  // ───────────────────────── Icons ─────────────────────────
+
+  /** Stroke icons drawn on a 24-unit grid; no image assets or libraries. */
+  static final class Glyph extends Drawable {
+    static final int OVERVIEW = 0,
+        BUDGET = 1,
+        ACTIVITY = 2,
+        FILES = 3,
+        PLUS = 4,
+        TRANSFER = 5,
+        LEFT = 6,
+        RIGHT = 7,
+        SEARCH = 8,
+        IMPORT = 9,
+        EXPORT = 10,
+        SYNC = 11,
+        ARCHIVE = 12,
+        RESTORE = 13,
+        COIN = 14,
+        SHIELD = 15,
+        ALERT = 16,
+        CHART = 17;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final int size;
+    private final boolean mirror;
+
+    Glyph(int kind, int color, int sizePx) {
+      paint.setStyle(Paint.Style.STROKE);
+      paint.setStrokeCap(Paint.Cap.ROUND);
+      paint.setStrokeJoin(Paint.Join.ROUND);
+      paint.setStrokeWidth(1.8f);
+      paint.setColor(color);
+      size = sizePx;
+      mirror = kind == RESTORE;
+      build(kind == RESTORE ? SYNC : kind);
+    }
+
+    private void line(float... p) {
+      path.moveTo(p[0], p[1]);
+      for (int i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]);
+    }
+
+    private void build(int kind) {
+      Path.Direction cw = Path.Direction.CW;
+      switch (kind) {
+        case OVERVIEW:
+          path.addRoundRect(3.5f, 3.5f, 10.5f, 10.5f, 2, 2, cw);
+          path.addRoundRect(13.5f, 3.5f, 20.5f, 10.5f, 2, 2, cw);
+          path.addRoundRect(3.5f, 13.5f, 10.5f, 20.5f, 2, 2, cw);
+          path.addRoundRect(13.5f, 13.5f, 20.5f, 20.5f, 2, 2, cw);
+          break;
+        case BUDGET:
+          path.addCircle(12, 12, 8.5f, cw);
+          line(12, 12, 12, 3.5f);
+          line(12, 12, 19.4f, 16.2f);
+          break;
+        case ACTIVITY:
+          line(9, 6, 20.5f, 6);
+          line(9, 12, 20.5f, 12);
+          line(9, 18, 20.5f, 18);
+          path.addCircle(4.5f, 6, 0.6f, cw);
+          path.addCircle(4.5f, 12, 0.6f, cw);
+          path.addCircle(4.5f, 18, 0.6f, cw);
+          break;
+        case FILES:
+          line(3.5f, 6, 9, 6, 11, 8.5f, 20.5f, 8.5f, 20.5f, 19, 3.5f, 19);
+          path.close();
+          break;
+        case PLUS:
+          line(12, 5, 12, 19);
+          line(5, 12, 19, 12);
+          break;
+        case TRANSFER:
+          line(4, 8, 20, 8);
+          line(16, 4, 20, 8, 16, 12);
+          line(20, 16, 4, 16);
+          line(8, 12, 4, 16, 8, 20);
+          break;
+        case LEFT:
+          line(15, 5, 8, 12, 15, 19);
+          break;
+        case RIGHT:
+          line(9, 5, 16, 12, 9, 19);
+          break;
+        case SEARCH:
+          path.addCircle(10.5f, 10.5f, 6.5f, cw);
+          line(15.5f, 15.5f, 20.5f, 20.5f);
+          break;
+        case IMPORT:
+          line(12, 3.5f, 12, 14.5f);
+          line(7.5f, 10, 12, 14.5f, 16.5f, 10);
+          line(4, 15, 4, 20, 20, 20, 20, 15);
+          break;
+        case EXPORT:
+          line(12, 14.5f, 12, 3.5f);
+          line(7.5f, 8, 12, 3.5f, 16.5f, 8);
+          line(4, 15, 4, 20, 20, 20, 20, 15);
+          break;
+        case SYNC:
+          path.addArc(new RectF(4, 4, 20, 20), 20, 290);
+          line(13.6f, 6.2f, 17.1f, 5.9f, 16.8f, 2.3f);
+          break;
+        case ARCHIVE:
+          path.addRoundRect(3.5f, 4, 20.5f, 9, 1.5f, 1.5f, cw);
+          line(5, 9, 5, 20, 19, 20, 19, 9);
+          line(10, 13, 14, 13);
+          break;
+        case COIN:
+          path.addCircle(12, 12, 8.5f, cw);
+          path.addCircle(12, 12, 4.5f, cw);
+          break;
+        case SHIELD:
+          path.moveTo(12, 3);
+          path.lineTo(19.5f, 6);
+          path.lineTo(19.5f, 11.5f);
+          path.cubicTo(19.5f, 16, 16.5f, 19.2f, 12, 21);
+          path.cubicTo(7.5f, 19.2f, 4.5f, 16, 4.5f, 11.5f);
+          path.lineTo(4.5f, 6);
+          path.close();
+          line(8.8f, 12, 11, 14.2f, 15.3f, 9.8f);
+          break;
+        case ALERT:
+          path.addCircle(12, 12, 8.5f, cw);
+          line(12, 7.5f, 12, 12.8f);
+          path.addCircle(12, 16.2f, 0.5f, cw);
+          break;
+        case CHART:
+          line(3.5f, 20.5f, 20.5f, 20.5f);
+          line(4, 15.5f, 9, 10.5f, 13, 13.5f, 20, 5.5f);
+          line(15.5f, 5.5f, 20, 5.5f, 20, 10);
+          break;
+        default:
+          break;
+      }
+    }
+
+    @Override
+    public void draw(Canvas canvas) {
+      Rect b = getBounds();
+      float s = b.width() / 24f;
+      canvas.save();
+      canvas.translate(b.left, b.top);
+      if (mirror) {
+        canvas.translate(b.width(), 0);
+        canvas.scale(-s, s);
+      } else canvas.scale(s, s);
+      canvas.drawPath(path, paint);
+      canvas.restore();
+    }
+
+    @Override
+    public int getIntrinsicWidth() {
+      return size;
+    }
+
+    @Override
+    public int getIntrinsicHeight() {
+      return size;
+    }
+
+    @Override
+    public void setAlpha(int alpha) {
+      paint.setAlpha(alpha);
+    }
+
+    @Override
+    public void setColorFilter(ColorFilter filter) {
+      paint.setColorFilter(filter);
+    }
+
+    @Override
+    public int getOpacity() {
+      return PixelFormat.TRANSLUCENT;
+    }
+  }
+
+  // ───────────────────────── View kit ─────────────────────────
+
+  private int dp(int n) {
+    return Math.round(n * getResources().getDisplayMetrics().density);
+  }
+
+  private LinearLayout column() {
+    LinearLayout l = new LinearLayout(this);
+    l.setOrientation(LinearLayout.VERTICAL);
+    return l;
+  }
+
+  private LinearLayout row() {
+    LinearLayout l = new LinearLayout(this);
+    l.setGravity(Gravity.CENTER_VERTICAL);
+    return l;
+  }
+
+  private static Typeface medium() {
+    return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+  }
+
+  private TextView text(String value, int size, int color) {
+    TextView t = new TextView(this);
+    t.setText(value);
+    t.setTextSize(size);
+    t.setTextColor(color);
+    t.setLineSpacing(0, 1.12f);
+    return t;
+  }
+
+  private TextView strong(String value, int size, int color) {
+    TextView t = text(value, size, color);
+    t.setTypeface(medium());
+    return t;
+  }
+
+  /** Tabular, tight-tracked numerals for money. */
+  private TextView figure(String value, int size, int color) {
+    TextView t = text(value, size, color);
+    t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    t.setFontFeatureSettings("tnum");
+    t.setLetterSpacing(size >= 24 ? -0.025f : -0.01f);
+    t.setMaxLines(1);
+    t.setHorizontallyScrolling(false);
+    t.setAutoSizeTextTypeUniformWithConfiguration(10, size, 1, TypedValue.COMPLEX_UNIT_SP);
+    t.setLineSpacing(0, 1f);
+    return t;
+  }
+
+  private TextView eyebrow(String value, int color) {
+    TextView t = strong(value.toUpperCase(Locale.getDefault()), 11, color);
+    t.setLetterSpacing(0.09f);
+    return t;
+  }
+
+  private TextView single(TextView t) {
+    t.setSingleLine(true);
+    t.setEllipsize(TextUtils.TruncateAt.END);
+    return t;
+  }
+
+  private GradientDrawable bg(int color, int radius) {
+    GradientDrawable d = new GradientDrawable();
+    d.setColor(color);
+    d.setCornerRadius(dp(radius));
+    return d;
+  }
+
+  private Drawable pressable(int fill, int radius, boolean onDark) {
+    GradientDrawable mask = bg(Color.BLACK, radius);
+    return new RippleDrawable(
+        ColorStateList.valueOf(onDark ? 0x33ffffff : 0x1fc2410c), bg(fill, radius), mask);
+  }
+
+  private void clickable(View v, Runnable action) {
+    v.setClickable(true);
+    v.setFocusable(true);
+    v.setOnClickListener(x -> action.run());
+  }
+
+  private Button button(String label, Runnable action) {
+    return button(label, -1, TONAL, action);
+  }
+
+  private Button button(String label, int icon, int style, Runnable action) {
+    Button b = new Button(this);
+    b.setText(label);
+    b.setAllCaps(false);
+    b.setTypeface(medium());
+    b.setTextSize(15);
+    b.setLetterSpacing(0f);
+    int fill, fg;
+    switch (style) {
+      case PRIMARY:
+        fill = ACCENT_FILL;
+        fg = Color.WHITE;
+        break;
+      case GHOST:
+        fill = Color.TRANSPARENT;
+        fg = ACCENT;
+        break;
+      case LIGHT:
+        fill = Color.WHITE;
+        fg = HERO;
+        break;
+      case GLASS:
+        fill = 0x26ffffff;
+        fg = Color.WHITE;
+        break;
+      default:
+        fill = ACCENT_SOFT;
+        fg = ACCENT;
+    }
+    b.setTextColor(fg);
+    b.setBackground(pressable(fill, 14, style == PRIMARY || style == GLASS));
+    b.setStateListAnimator(null);
+    b.setMinHeight(dp(48));
+    b.setMinimumHeight(dp(48));
+    b.setMinWidth(dp(48));
+    b.setMinimumWidth(dp(48));
+    b.setPadding(dp(icon >= 0 ? 12 : 18), 0, dp(18), 0);
+    b.setGravity(Gravity.CENTER);
+    if (icon >= 0) {
+      b.setCompoundDrawablesRelativeWithIntrinsicBounds(
+          new Glyph(icon, fg, dp(18)), null, null, null);
+      b.setCompoundDrawablePadding(dp(6));
+    }
+    b.setOnClickListener(v -> action.run());
+    return b;
+  }
+
+  private void addButton(LinearLayout parent, String label, Runnable action) {
+    parent.addView(button(label, action));
+  }
+
+  private ImageButton iconButton(int icon, String description, boolean filled, Runnable action) {
+    ImageButton b = new ImageButton(this);
+    b.setImageDrawable(new Glyph(icon, filled ? Color.WHITE : INK, dp(22)));
+    b.setScaleType(ImageView.ScaleType.CENTER);
+    b.setBackground(pressable(filled ? ACCENT_FILL : Color.TRANSPARENT, 24, filled));
+    b.setContentDescription(description);
+    b.setOnClickListener(v -> action.run());
+    return b;
+  }
+
+  private void weighted(LinearLayout parent, View view) {
+    parent.addView(view, new LinearLayout.LayoutParams(0, -2, 1));
+  }
+
+  private LinearLayout.LayoutParams margins(int w, int h, int top, int bottom) {
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+    p.topMargin = dp(top);
+    p.bottomMargin = dp(bottom);
+    return p;
+  }
+
+  private View gap(int width) {
+    View v = new View(this);
+    v.setLayoutParams(new LinearLayout.LayoutParams(dp(width), 1));
+    return v;
+  }
+
+  /** Section label with an optional trailing ghost action. */
+  private void section(String label, String action, Runnable run) {
+    LinearLayout r = row();
+    r.setMinimumHeight(dp(48));
+    weighted(r, eyebrow(label, MUTED));
+    if (action != null) r.addView(button(action, Glyph.PLUS, GHOST, run));
+    content.addView(r, margins(-1, -2, 14, 0));
+  }
+
+  /** A grouped list surface; add rows with item(). */
+  private LinearLayout group(LinearLayout parent) {
+    LinearLayout g = column();
+    GradientDrawable d = bg(SURFACE, 18);
+    d.setStroke(dp(1), LINE);
+    g.setBackground(d);
+    g.setClipToOutline(true);
+    parent.addView(g, margins(-1, -2, 2, 6));
+    return g;
+  }
+
+  private LinearLayout item(LinearLayout group, Runnable action) {
+    if (group.getChildCount() > 0) {
+      View divider = new View(this);
+      divider.setBackgroundColor(LINE);
+      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 1);
+      p.setMarginStart(dp(16));
+      group.addView(divider, p);
+    }
+    LinearLayout r = row();
+    r.setMinimumHeight(dp(60));
+    r.setPadding(dp(16), dp(12), dp(14), dp(12));
+    if (action != null) {
+      r.setBackground(pressable(Color.TRANSPARENT, 0, false));
+      clickable(r, action);
+    }
+    group.addView(r, new LinearLayout.LayoutParams(-1, -2));
+    return r;
+  }
+
+  private ImageView chevron(int color) {
+    ImageView v = new ImageView(this);
+    v.setImageDrawable(new Glyph(Glyph.RIGHT, color, dp(16)));
+    v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(16), dp(16));
+    p.setMarginStart(dp(8));
+    v.setLayoutParams(p);
+    return v;
+  }
+
+  private ImageView tile(int icon, int fill, int color) {
+    ImageView v = new ImageView(this);
+    v.setImageDrawable(new Glyph(icon, color, dp(22)));
+    v.setScaleType(ImageView.ScaleType.CENTER);
+    v.setBackground(bg(fill, 12));
+    v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(40), dp(40));
+    p.setMarginEnd(dp(14));
+    v.setLayoutParams(p);
+    return v;
+  }
+
+  private TextView monogram(String name) {
+    String letter =
+        name.isEmpty()
+            ? "•"
+            : new String(Character.toChars(name.codePointAt(0))).toUpperCase(Locale.getDefault());
+    TextView t = strong(letter, 16, ACCENT);
+    t.setGravity(Gravity.CENTER);
+    t.setBackground(bg(ACCENT_SOFT, 12));
+    t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(40), dp(40));
+    p.setMarginEnd(dp(14));
+    t.setLayoutParams(p);
+    return t;
+  }
+
+  private TextView pill(String value, int fill, int color) {
+    TextView t = figure(value, 14, color);
+    t.setPadding(dp(10), dp(5), dp(10), dp(5));
+    t.setBackground(bg(fill, 99));
+    return t;
+  }
+
+  private ProgressBar meter(int permille, int color) {
+    ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    GradientDrawable fill = bg(color, 99);
+    LayerDrawable layers =
+        new LayerDrawable(
+            new Drawable[] {
+              bg(LINE, 99), new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)
+            });
+    layers.setId(0, android.R.id.background);
+    layers.setId(1, android.R.id.progress);
+    bar.setProgressDrawable(layers);
+    bar.setMax(1000);
+    bar.setProgress(Math.max(0, Math.min(1000, permille)));
+    bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    return bar;
+  }
+
+  private String money(long cents) {
+    NumberFormat n = NumberFormat.getCurrencyInstance();
+    n.setCurrency(Currency.getInstance(db.currency()));
+    return n.format(java.math.BigDecimal.valueOf(cents, 2));
+  }
+
+  private String signed(long cents) {
+    return cents > 0 ? "+" + money(cents) : money(cents);
+  }
+
+  private void error(Exception ex) {
+    new AlertDialog.Builder(this)
+        .setTitle("Couldn’t complete that")
+        .setMessage(
+            ex.getMessage() == null ? "Please check your input and try again." : ex.getMessage())
+        .setPositiveButton("OK", null)
+        .show();
+  }
+
+  private void attempt(Runnable action) {
+    try {
+      action.run();
+    } catch (Exception ex) {
+      error(ex);
+    }
+  }
+
+  private void notice(String value) {
+    Toast.makeText(this, value, Toast.LENGTH_LONG).show();
+  }
+
+  // ───────────────────────── Shell ─────────────────────────
+
+  private static final String[] TABS = {"Overview", "Budget", "Activity", "Files"};
+  private static final int[] TAB_ICONS = {
+    Glyph.OVERVIEW, Glyph.BUDGET, Glyph.ACTIVITY, Glyph.FILES
+  };
+
+  private void render() {
+    LinearLayout root = column();
+    root.setBackgroundColor(BG);
+
+    LinearLayout header = row();
+    header.setPadding(dp(20), dp(14), dp(12), dp(6));
+    LinearLayout heading = column();
+    String[] eyebrows = {
+      LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())),
+      "Monthly plan",
+      "Transactions",
+      "On this device"
+    };
+    heading.addView(eyebrow(eyebrows[tab], MUTED));
+    TextView title = strong(TABS[tab], 28, INK);
+    title.setLetterSpacing(-0.015f);
+    if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+    heading.addView(title);
+    weighted(header, heading);
+    if (tab == 2)
+      header.addView(
+          iconButton(Glyph.PLUS, "New transaction", true, () -> editEntry(null)),
+          new LinearLayout.LayoutParams(dp(48), dp(48)));
+    root.addView(header);
+
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    scroll.setClipToPadding(false);
+    content = column();
+    content.setPadding(dp(16), dp(6), dp(16), dp(28));
+    scroll.addView(content);
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+    View rule = new View(this);
+    rule.setBackgroundColor(LINE);
+    root.addView(rule, new LinearLayout.LayoutParams(-1, 1));
+    LinearLayout nav = row();
+    nav.setBackgroundColor(SURFACE);
+    nav.setPadding(dp(8), dp(6), dp(8), dp(6));
+    for (int i = 0; i < TABS.length; i++) {
+      final int index = i;
+      weighted(
+          nav,
+          navItem(
+              TABS[i],
+              TAB_ICONS[i],
+              tab == i,
+              () -> {
+                tab = index;
+                render();
+              }));
+    }
+    root.addView(nav);
+
+    root.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          int bottom = insets.getSystemWindowInsetBottom();
+          boolean keyboard = bottom > insets.getStableInsetBottom() + dp(80);
+          v.setPadding(
+              insets.getSystemWindowInsetLeft(),
+              0,
+              insets.getSystemWindowInsetRight(),
+              keyboard ? bottom : 0);
+          header.setPadding(dp(20), dp(14) + insets.getSystemWindowInsetTop(), dp(12), dp(6));
+          nav.setVisibility(keyboard ? View.GONE : View.VISIBLE);
+          rule.setVisibility(keyboard ? View.GONE : View.VISIBLE);
+          nav.setPadding(dp(8), dp(6), dp(8), dp(6) + (keyboard ? 0 : bottom));
+          return insets;
+        });
+    setContentView(root);
+    root.requestApplyInsets();
+    if (tab == 0) overview();
+    else if (tab == 1) budget();
+    else if (tab == 2) activity();
+    else files();
+  }
+
+  private TextView navItem(String label, int icon, boolean selected, Runnable action) {
+    TextView t = new TextView(this);
+    t.setText(label);
+    t.setTextSize(12);
+    t.setGravity(Gravity.CENTER);
+    t.setTypeface(selected ? medium() : Typeface.DEFAULT);
+    t.setTextColor(selected ? INK : MUTED);
+    LayerDrawable top =
+        new LayerDrawable(
+            new Drawable[] {
+              bg(selected ? ACCENT_SOFT : Color.TRANSPARENT, 16),
+              new Glyph(icon, selected ? ACCENT : MUTED, dp(22))
+            });
+    top.setLayerSize(0, dp(56), dp(30));
+    top.setLayerSize(1, dp(22), dp(22));
+    top.setLayerGravity(1, Gravity.CENTER);
+    t.setCompoundDrawablesWithIntrinsicBounds(null, top, null, null);
+    t.setCompoundDrawablePadding(dp(3));
+    t.setMinHeight(dp(56));
+    t.setPadding(0, dp(4), 0, dp(4));
+    RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(0x1fc2410c), null, null);
+    ripple.setRadius(dp(32));
+    t.setBackground(ripple);
+    t.setSelected(selected);
+    clickable(t, action);
+    return t;
+  }
+
+  private void monthPicker() {
+    LinearLayout r = row();
+    GradientDrawable d = bg(SURFACE, 16);
+    d.setStroke(1, LINE);
+    r.setBackground(d);
+    r.setPadding(dp(4), dp(4), dp(4), dp(4));
+    r.addView(
+        iconButton(
+            Glyph.LEFT,
+            "Previous month",
+            false,
+            () -> {
+              month = month.minusMonths(1);
+              render();
+            }),
+        new LinearLayout.LayoutParams(dp(48), dp(48)));
+    TextView label =
+        figure(
+            month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())), 17, INK);
+    label.setTypeface(medium());
+    label.setGravity(Gravity.CENTER);
+    weighted(r, label);
+    r.addView(
+        iconButton(
+            Glyph.RIGHT,
+            "Next month",
+            false,
+            () -> {
+              month = month.plusMonths(1);
+              render();
+            }),
+        new LinearLayout.LayoutParams(dp(48), dp(48)));
+    content.addView(r, margins(-1, -2, 4, 10));
+  }
+
+  private LinearLayout hero(LinearLayout parent) {
+    LinearLayout hero = column();
+    GradientDrawable hb =
+        new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {HERO, INK_2});
+    hb.setCornerRadius(dp(22));
+    hero.setBackground(hb);
+    hero.setPadding(dp(20), dp(18), dp(20), dp(16));
+    parent.addView(hero, margins(-1, -2, 4, 8));
+    return hero;
+  }
+
+  private TextView bigFigure(String value, int size) {
+    TextView t = figure(value, size, Color.WHITE);
+    t.setAutoSizeTextTypeUniformWithConfiguration(10, size, 1, TypedValue.COMPLEX_UNIT_SP);
+    return t;
+  }
+
+  // ───────────────────────── Screens ─────────────────────────
+
+  private void overview() {
+    String today = LocalDate.now().toString();
+    LinearLayout hero = hero(content);
+    hero.addView(eyebrow("Total across accounts · " + db.currency(), ON_DARK));
+    hero.addView(bigFigure(money(db.total(today)), 40), margins(-1, -2, 6, 2));
+
+    long ready = db.ready(YearMonth.now().toString());
+    LinearLayout strip = row();
+    strip.setMinimumHeight(dp(48));
+    strip.setPadding(dp(14), dp(8), dp(10), dp(8));
+    strip.setBackground(pressable(0x1affffff, 14, true));
+    LinearLayout readyColumn = column();
+    readyColumn.addView(text("Ready to assign", 14, 0xfff8e6d8));
+    readyColumn.addView(
+        figure(money(ready), 16, ready < 0 ? ON_DARK_RED : ON_DARK_ACCENT),
+        new LinearLayout.LayoutParams(-1, -2));
+    weighted(strip, readyColumn);
+    strip.addView(chevron(ON_DARK));
+    clickable(
+        strip,
+        () -> {
+          month = YearMonth.now();
+          tab = 1;
+          render();
+        });
+    hero.addView(strip, margins(-1, -2, 14, 0));
+
+    LinearLayout actions = row();
+    weighted(actions, button("New transaction", -1, LIGHT, () -> editEntry(null)));
+    actions.addView(gap(10));
+    weighted(actions, button("Transfer", -1, GLASS, this::transfer));
+    hero.addView(actions, margins(-1, -2, 12, 0));
+
+    long uncat =
+        db.scalar(
+            "SELECT COUNT(*) FROM entries WHERE category IS NULL AND amount<0 AND transfer='' AND"
+                + " account IN (SELECT name FROM accounts WHERE kind='budget')");
+    if (uncat > 0) {
+      LinearLayout alert = row();
+      alert.setMinimumHeight(dp(52));
+      alert.setPadding(dp(14), dp(8), dp(12), dp(8));
+      alert.setBackground(pressable(AMBER_SOFT, 14, false));
+      ImageView icon = tile(Glyph.ALERT, Color.TRANSPARENT, AMBER);
+      LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(24), dp(24));
+      ip.setMarginEnd(dp(10));
+      alert.addView(icon, ip);
+      weighted(
+          alert,
+          strong(
+              uncat == 1 ? "1 outflow needs a category" : uncat + " outflows need a category",
+              14,
+              AMBER));
+      alert.addView(strong("Review", 14, AMBER));
+      alert.addView(chevron(AMBER));
+      clickable(
+          alert,
+          () -> {
+            onlyUncategorized = true;
+            search = "";
+            tab = 2;
+            render();
+          });
+      content.addView(alert, margins(-1, -2, 2, 4));
+    }
+
+    // Entry point to the wealth / net-worth screen (owned by WealthActivity).
+    LinearLayout wealth = group(content);
+    LinearLayout w = item(wealth, () -> startActivity(new Intent(this, WealthActivity.class)));
+    w.addView(tile(Glyph.CHART, ACCENT_SOFT, ACCENT));
+    LinearLayout wt = column();
+    wt.addView(strong("Net worth", 16, INK));
+    wt.addView(single(text("Debts, investments, home equity, and trends", 13, MUTED)));
+    weighted(w, wt);
+    w.addView(chevron(MUTED));
+    action(
+        wealth,
+        Glyph.TRANSFER,
+        ACCENT,
+        "Spending & saving",
+        "Follow your income, spending, and savings transfers.",
+        () -> startActivity(new Intent(this, CashFlowActivity.class)));
+
+    section("Accounts", "Add account", this::addAccount);
+    LinearLayout list = group(content);
+    List<String> accounts = db.names("accounts");
+    accounts.sort(
+        java.util.Comparator.comparing((String a) -> AccountTypes.IDS.indexOf(db.accountSubtype(a)))
+            .thenComparing(String.CASE_INSENSITIVE_ORDER));
+    if (accounts.isEmpty()) {
+      LinearLayout empty = item(list, null);
+      LinearLayout col = column();
+      col.addView(strong("No accounts yet", 16, INK));
+      col.addView(
+          text(
+              "Add a bank account, cash wallet, or credit card. Enter the balance just before the"
+                  + " first transactions you plan to import.",
+              14,
+              MUTED));
+      weighted(empty, col);
+    }
+    String previousType = null;
+    for (String account : accounts) {
+      String subtype = db.accountSubtype(account);
+      if (!subtype.equals(previousType)) {
+        LinearLayout heading = item(list, null);
+        heading.addView(eyebrow(AccountTypes.label(subtype), MUTED));
+        previousType = subtype;
+      }
+      long balance =
+          db.scalar(
+              "SELECT COALESCE(SUM(amount),0) FROM entries WHERE account=? AND date<=?",
+              account,
+              today);
+      LinearLayout r = item(list, () -> accountActions(account));
+      r.addView(monogram(account));
+      LinearLayout accountLabel = column();
+      accountLabel.addView(single(strong(account, 16, INK)));
+      String accountType = db.accountKind(account);
+      if (!accountType.equals("budget"))
+        accountLabel.addView(text(accountType + " · tracking", 12, MUTED));
+      accountLabel.addView(
+          figure(money(balance), 18, balance < 0 ? RED : INK),
+          new LinearLayout.LayoutParams(-1, -2));
+      weighted(r, accountLabel);
+      r.addView(chevron(MUTED));
+    }
+  }
+
+  private void budget() {
+    monthPicker();
+    long ready = db.ready(month.toString());
+    LinearLayout hero = hero(content);
+    hero.addView(eyebrow("Ready to assign", ON_DARK));
+    TextView amount = bigFigure(money(ready), 34);
+    if (ready < 0) amount.setTextColor(ON_DARK_RED);
+    hero.addView(amount, margins(-1, -2, 4, 2));
+    hero.addView(
+        text(
+            ready < 0
+                ? "More money is assigned than you have. Reduce an allocation to cover the"
+                    + " difference."
+                : "Tap a category to set this month’s allocation. Leftovers and overspending"
+                    + " roll forward.",
+            13,
+            ON_DARK));
+
+    section("Categories", "Add category", this::addCategory);
+    LinearLayout list = group(content);
+    List<String> categories = db.names("categories");
+    if (categories.isEmpty()) {
+      LinearLayout empty = item(list, null);
+      weighted(empty, text("No categories yet. Add one to start assigning money.", 14, MUTED));
+    }
+    for (String category : categories) {
+      long available = db.available(month.toString(), category);
+      long assigned = db.assigned(month.toString(), category);
+      long activity = db.activity(month.toString(), category);
+      LinearLayout r = item(list, () -> allocation(category));
+      LinearLayout col = column();
+      LinearLayout top = row();
+      top.setOrientation(LinearLayout.VERTICAL);
+      top.addView(text(category, 16, INK));
+      top.addView(
+          pill(
+              money(available),
+              available < 0 ? RED_SOFT : available == 0 ? BG : ACCENT_SOFT,
+              available < 0 ? RED : available == 0 ? MUTED : ACCENT));
+      col.addView(top);
+      TextView meta =
+          text("Assigned " + money(assigned) + "\nActivity " + money(activity), 13, MUTED);
+      meta.setFontFeatureSettings("tnum");
+      col.addView(meta, margins(-1, -2, 2, 0));
+      long spent = Math.max(0, -activity);
+      long pool = spent + Math.max(0, available);
+      int permille = available < 0 ? 1000 : pool <= 0 ? 0 : (int) (spent * 1000 / pool);
+      col.addView(meter(permille, available < 0 ? RED : ACCENT_BRIGHT), margins(-1, dp(4), 8, 0));
+      weighted(r, col);
+    }
+  }
+
+  private void addCategory() {
+    LinearLayout form = column();
+    EditText name = field(form, "Category name", "", false);
+    dialog(
+        "New category",
+        form,
+        "Add",
+        () -> {
+          db.addName("categories", name.getText().toString());
+          render();
+        });
+  }
+
+  private void activity() {
+    LinearLayout searchRow = row();
+    EditText query = new EditText(this);
+    query.setText(search);
+    query.setHint("Search payee, account, category, or memo");
+    query.setHintTextColor(MUTED);
+    query.setTextColor(INK);
+    query.setTextSize(15);
+    query.setSingleLine(true);
+    query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+    query.setMinHeight(dp(48));
+    query.setPadding(dp(12), dp(10), dp(12), dp(10));
+    query.setCompoundDrawablesRelativeWithIntrinsicBounds(
+        new Glyph(Glyph.SEARCH, MUTED, dp(20)), null, null, null);
+    query.setCompoundDrawablePadding(dp(10));
+    query.setBackground(inputBackground());
+    Runnable runSearch =
+        () -> {
+          search = query.getText().toString().trim();
+          render();
+        };
+    query.setOnEditorActionListener(
+        (v, id, ev) -> {
+          if (id != EditorInfo.IME_ACTION_SEARCH) return false;
+          runSearch.run();
+          return true;
+        });
+    weighted(searchRow, query);
+    searchRow.addView(gap(8));
+    searchRow.addView(button("Search", -1, PRIMARY, runSearch));
+    content.addView(searchRow, margins(-1, -2, 4, 4));
+
+    LinearLayout filterRow = row();
+    CheckBox unc = new CheckBox(this);
+    unc.setText("Only uncategorized outflows");
+    unc.setTextColor(INK);
+    unc.setTextSize(14);
+    unc.setButtonTintList(ColorStateList.valueOf(ACCENT));
+    unc.setMinHeight(dp(48));
+    unc.setChecked(onlyUncategorized);
+    unc.setOnCheckedChangeListener(
+        (b, on) -> {
+          onlyUncategorized = on;
+          search = query.getText().toString().trim();
+          render();
+        });
+    weighted(filterRow, unc);
+    content.addView(filterRow);
+
+    List<Entry> filtered = new ArrayList<>();
+    for (Entry e : db.entries()) {
+      if (onlyUncategorized
+          && (!e.category.isEmpty()
+              || e.amount >= 0
+              || !e.transfer.isEmpty()
+              || !e.accountKind.equals("budget"))) continue;
+      String hay =
+          (e.payee + " " + e.account + " " + e.category + " " + e.memo).toLowerCase(Locale.ROOT);
+      if (hay.contains(search.toLowerCase(Locale.ROOT))) filtered.add(e);
+    }
+    content.addView(
+        text(
+            (filtered.size() == 1 ? "1 transaction" : filtered.size() + " transactions")
+                + " · tap one to edit",
+            13,
+            MUTED),
+        margins(-1, -2, 0, 2));
+
+    if (filtered.isEmpty()) {
+      LinearLayout empty = item(group(content), null);
+      weighted(
+          empty,
+          text("Nothing here yet. Add a transaction or import a bank CSV from Files.", 14, MUTED));
+    }
+    String lastDate = null;
+    LinearLayout list = null;
+    int count = 0;
+    for (Entry e : filtered) {
+      if (count++ >= 300) break;
+      if (!e.date.equals(lastDate)) {
+        lastDate = e.date;
+        content.addView(eyebrow(dayLabel(e.date), MUTED), margins(-1, -2, 14, 4));
+        list = group(content);
+      }
+      ledgerRow(list, e);
+    }
+    if (filtered.size() > 300)
+      content.addView(
+          text(
+              "Showing the newest 300 matches. Search to narrow results; exports always include"
+                  + " everything.",
+              13,
+              MUTED),
+          margins(-1, -2, 8, 0));
+  }
+
+  private String dayLabel(String iso) {
+    try {
+      LocalDate d = LocalDate.parse(iso), today = LocalDate.now();
+      if (d.equals(today)) return "Today";
+      if (d.equals(today.minusDays(1))) return "Yesterday";
+      return d.format(
+          DateTimeFormatter.ofPattern(
+              d.getYear() == today.getYear() ? "EEE, MMM d" : "EEE, MMM d, yyyy",
+              Locale.getDefault()));
+    } catch (Exception ex) {
+      return iso;
+    }
+  }
+
+  private void ledgerRow(LinearLayout list, Entry e) {
+    LinearLayout r = item(list, () -> entryActions(e));
+    r.setMinimumHeight(dp(64));
+    LinearLayout col = column();
+    col.addView(single(strong(e.payee, 15, INK)));
+    SpannableStringBuilder meta = new SpannableStringBuilder();
+    String kind =
+        !e.transfer.isEmpty()
+            ? "Transfer"
+            : !e.accountKind.equals("budget")
+                ? "Tracking"
+                : e.category.isEmpty() ? "Unassigned" : e.category;
+    meta.append(kind);
+    if (e.transfer.isEmpty()
+        && e.category.isEmpty()
+        && e.amount < 0
+        && e.accountKind.equals("budget"))
+      meta.setSpan(
+          new ForegroundColorSpan(AMBER), 0, kind.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    meta.append("  ·  ").append(e.account);
+    TextView metaView = single(text("", 13, MUTED));
+    metaView.setText(meta);
+    col.addView(metaView, margins(-1, -2, 2, 0));
+    if (!e.memo.isEmpty()) {
+      TextView memo = single(text(e.memo, 13, MUTED));
+      memo.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+      col.addView(memo);
+    }
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+    cp.setMarginEnd(dp(12));
+    r.addView(col, cp);
+    LinearLayout right = column();
+    right.setGravity(Gravity.END);
+    right.addView(figure(signed(e.amount), 15, e.amount > 0 ? ACCENT : INK));
+    TextView status = text(e.cleared ? "Cleared" : "Uncleared", 12, MUTED);
+    right.addView(status, margins(-2, -2, 2, 0));
+    r.setOrientation(LinearLayout.VERTICAL);
+    col.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+    r.addView(right, new LinearLayout.LayoutParams(-1, -2));
+  }
+
+  private void files() {
+    section("Import", null, null);
+    LinearLayout g = group(content);
+    action(
+        g,
+        Glyph.IMPORT,
+        ACCENT,
+        "Choose CSV",
+        "Map columns and formats, then review every row before saving. No bank login needed.",
+        () -> pick(IMPORT, "*/*"));
+    action(
+        g,
+        Glyph.IMPORT,
+        ACCENT,
+        "Import from YNAB",
+        "Choose an exported ZIP, or Register and Plan CSV files. Review accounts before importing.",
+        () -> startActivity(new Intent(this, YnabImportActivity.class)));
+
+    section("Master CSV", null, null);
+    g = group(content);
+    action(
+        g,
+        Glyph.EXPORT,
+        ACCENT,
+        "Save master CSV",
+        "Every transaction: opening balances, categories, notes, clearing status, transfers.",
+        () -> export(EXPORT));
+    action(
+        g,
+        Glyph.SYNC,
+        ACCENT,
+        "Update saved master CSV",
+        "Replace the file you chose last time with a fresh copy.",
+        this::updateMaster);
+
+    section("Full backup", null, null);
+    g = group(content);
+    action(
+        g,
+        Glyph.ARCHIVE,
+        ACCENT,
+        "Save full backup",
+        "JSON that also keeps account types, allocations, currency, and valuation history.",
+        () -> export(BACKUP));
+    action(
+        g,
+        Glyph.RESTORE,
+        RED,
+        "Restore a backup",
+        "Replaces everything on this device after you confirm.",
+        () -> pick(RESTORE, "*/*"));
+
+    section("Settings", null, null);
+    g = group(content);
+    Switch night = new Switch(this);
+    night.setText("Night mode");
+    night.setTextColor(INK);
+    night.setMinHeight(dp(52));
+    night.setPadding(dp(16), dp(8), dp(16), dp(8));
+    night.setChecked(AppAppearance.night(this));
+    g.addView(night, new LinearLayout.LayoutParams(-1, -2));
+    night.setOnCheckedChangeListener(
+        (view, enabled) -> {
+          AppAppearance.night(this, enabled);
+          recreate();
+        });
+    LinearLayout cur =
+        action(
+            g,
+            Glyph.COIN,
+            ACCENT,
+            "Currency",
+            "One currency per budget. Changing it does not convert amounts.",
+            this::editCurrency);
+    cur.addView(pill(db.currency(), ACCENT_SOFT, ACCENT), cur.getChildCount() - 1);
+
+    LinearLayout privacy = row();
+    privacy.setGravity(Gravity.TOP);
+    privacy.setPadding(dp(16), dp(16), dp(16), dp(16));
+    GradientDrawable pd = bg(ACCENT_SOFT, 18);
+    privacy.setBackground(pd);
+    privacy.addView(tile(Glyph.SHIELD, SURFACE, ACCENT));
+    LinearLayout pc = column();
+    pc.addView(strong("Private by design", 15, INK));
+    pc.addView(
+        text(
+            "No account, subscription, ads, analytics, or internet permission. Automatic Android"
+                + " cloud backup is disabled. Your phone’s lock protects app access; exports are"
+                + " readable files. Choose local storage in the file picker to keep exports off"
+                + " cloud services.",
+            13,
+            MUTED),
+        margins(-1, -2, 4, 0));
+    weighted(privacy, pc);
+    content.addView(privacy, margins(-1, -2, 18, 8));
+    TextView footer = text("Pocket Budget 0.3 · Independent personal budgeting app", 12, MUTED);
+    footer.setGravity(Gravity.CENTER);
+    content.addView(footer, margins(-1, -2, 8, 0));
+  }
+
+  private LinearLayout action(
+      LinearLayout group, int icon, int tone, String title, String detail, Runnable run) {
+    LinearLayout r = item(group, run);
+    r.addView(tile(icon, tone == RED ? RED_SOFT : ACCENT_SOFT, tone));
+    LinearLayout col = column();
+    col.addView(strong(title, 16, tone == RED ? RED : INK));
+    col.addView(text(detail, 13, MUTED), margins(-1, -2, 2, 0));
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+    cp.setMarginEnd(dp(8));
+    r.addView(col, cp);
+    r.addView(chevron(MUTED));
+    return r;
+  }
+
+  private void editCurrency() {
+    LinearLayout form = column();
+    form.addView(
+        text("One currency per budget. Changing this label does not convert amounts.", 14, MUTED),
+        margins(-1, -2, 0, 12));
+    EditText code = field(form, "Three-letter code (USD, EUR, GBP…)", db.currency(), false);
+    dialog(
+        "Budget currency",
+        form,
+        "Save",
+        () -> {
+          db.currency(code.getText().toString().trim().toUpperCase(Locale.ROOT));
+          render();
+        });
+  }
+
+  // ───────────────────────── Forms ─────────────────────────
+
+  private Drawable inputBackground() {
+    GradientDrawable idle = bg(SURFACE, 12);
+    idle.setStroke(dp(1), LINE);
+    GradientDrawable focused = bg(SURFACE, 12);
+    focused.setStroke(dp(2), ACCENT);
+    StateListDrawable s = new StateListDrawable();
+    s.addState(new int[] {android.R.attr.state_focused}, focused);
+    s.addState(new int[0], idle);
+    return s;
+  }
+
+  private TextView label(LinearLayout form, String value) {
+    TextView l = strong(value, 13, MUTED);
+    form.addView(l, margins(-1, -2, form.getChildCount() == 0 ? 4 : 12, 6));
+    return l;
+  }
+
+  private EditText field(LinearLayout form, String hint, String value, boolean number) {
+    TextView l = label(form, hint);
+    EditText e = new EditText(this);
+    e.setId(View.generateViewId());
+    l.setLabelFor(e.getId());
+    e.setText(value);
+    e.setTextSize(16);
+    e.setTextColor(INK);
+    e.setSingleLine(true);
+    e.setMinHeight(dp(48));
+    e.setPadding(dp(14), dp(10), dp(14), dp(10));
+    e.setBackground(inputBackground());
+    if (number) {
+      e.setInputType(
+          android.text.InputType.TYPE_CLASS_NUMBER
+              | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+              | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+      e.setFontFeatureSettings("tnum");
+    }
+    form.addView(e, new LinearLayout.LayoutParams(-1, -2));
+    return e;
+  }
+
+  private Spinner spinner(LinearLayout form, String label, List<String> values, int selected) {
+    TextView l = label(form, label);
+    Spinner s = new Spinner(this);
+    s.setId(View.generateViewId());
+    l.setLabelFor(s.getId());
+    ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+    a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+    s.setAdapter(a);
+    s.setMinimumHeight(dp(48));
+    if (selected >= 0 && selected < values.size()) s.setSelection(selected);
+    form.addView(s, new LinearLayout.LayoutParams(-1, -2));
+    return s;
+  }
+
+  private String choice(Spinner s) {
+    return s.getSelectedItem() == null ? "" : s.getSelectedItem().toString();
+  }
+
+  private void dialog(String title, LinearLayout form, String positive, Runnable save) {
+    ScrollView scroll = new ScrollView(this);
+    form.setPadding(dp(24), dp(4), dp(24), dp(12));
+    scroll.addView(form);
+    AlertDialog d =
+        new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(scroll)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(positive, null)
+            .create();
+    d.setOnShowListener(
+        v ->
+            d.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(
+                    b -> {
+                      try {
+                        save.run();
+                        d.dismiss();
+                      } catch (Exception ex) {
+                        error(ex);
+                      }
+                    }));
+    d.show();
+  }
+
+  private void addAccount() {
+    LinearLayout form = column();
+    EditText name = field(form, "Account name", "", false);
+    Spinner type = spinner(form, "Account type", AccountTypes.LABELS, 1);
+    AmountInput amount =
+        new AmountInput(this, "Opening balance", 0L, true, "debt", "money available");
+    form.addView(amount);
+    EditText date = field(form, "Opening date (YYYY-MM-DD)", LocalDate.now().toString(), false);
+    form.addView(
+        text(
+            "Use the balance before the transactions you will import, so you don’t count them"
+                + " twice.",
+            14,
+            MUTED));
+    dialog(
+        "Add account",
+        form,
+        "Create",
+        () -> {
+          String n = name.getText().toString().trim();
+          long value = amount.cents();
+          String day = Finance.date(date.getText().toString(), "uuuu-MM-dd");
+          db.getWritableDatabase().beginTransaction();
+          try {
+            db.addName("accounts", n);
+            String subtype = AccountTypes.IDS.get(type.getSelectedItemPosition());
+            db.accountSubtype(n, subtype);
+            db.accountKind(n, AccountTypes.defaultKind(subtype));
+            Entry e = new Entry();
+            e.account = n;
+            e.date = day;
+            e.payee = "Opening balance";
+            e.amount = value;
+            db.save(e, false);
+            db.getWritableDatabase().setTransactionSuccessful();
+          } finally {
+            db.getWritableDatabase().endTransaction();
+          }
+          render();
+        });
+  }
+
+  private void accountActions(String account) {
+    new AlertDialog.Builder(this)
+        .setTitle(account)
+        .setItems(
+            new String[] {"View transactions", "Edit account type"},
+            (d, which) -> {
+              if (which == 0) {
+                search = account;
+                onlyUncategorized = false;
+                tab = 2;
+                render();
+              } else editAccountType(account);
+            })
+        .show();
+  }
+
+  private void editAccountType(String account) {
+    LinearLayout form = column();
+    Spinner type =
+        spinner(
+            form,
+            "Account type",
+            AccountTypes.LABELS,
+            AccountTypes.IDS.indexOf(db.accountSubtype(account)));
+    List<String> kinds = Arrays.asList("budget", "investment", "debt", "asset");
+    Spinner treatment =
+        spinner(
+            form,
+            "Budget treatment",
+            Arrays.asList(
+                "Budget account", "Tracking investment", "Tracking debt", "Tracking asset"),
+            kinds.indexOf(db.accountKind(account)));
+    form.addView(
+        text(
+            "Checking, savings, cash and credit cards normally belong in your budget. Loans,"
+                + " mortgages and investments normally use tracking. Changing budget treatment"
+                + " recalculates available money and spending reports.",
+            14,
+            MUTED));
+    dialog(
+        account,
+        form,
+        "Save",
+        () -> {
+          db.getWritableDatabase().beginTransaction();
+          try {
+            db.accountSubtype(account, AccountTypes.IDS.get(type.getSelectedItemPosition()));
+            db.accountKind(account, kinds.get(treatment.getSelectedItemPosition()));
+            db.getWritableDatabase().setTransactionSuccessful();
+          } finally {
+            db.getWritableDatabase().endTransaction();
+          }
+          render();
+        });
+  }
+
+  private void allocation(String category) {
+    LinearLayout form = column();
+    long assigned = db.assigned(month.toString(), category);
+    AmountInput amount =
+        new AmountInput(
+            this,
+            "Total assigned in " + month,
+            assigned,
+            assigned >= 0,
+            "release money",
+            "assign money");
+    form.addView(amount);
+    form.addView(
+        text(
+            "This replaces this month’s assigned amount. A negative amount releases money back to"
+                + " Ready to assign.",
+            14,
+            MUTED));
+    dialog(
+        category,
+        form,
+        "Save",
+        () -> {
+          db.allocate(month.toString(), category, amount.cents());
+          render();
+        });
+  }
+
+  private void editEntry(Entry original) {
+    List<String> accounts = db.names("accounts");
+    if (accounts.isEmpty()) {
+      addAccount();
+      return;
+    }
+    Entry e = original == null ? new Entry() : original;
+    LinearLayout form = column();
+    EditText payee = field(form, "Payee / description", e.payee, false);
+    AmountInput amount =
+        new AmountInput(
+            this,
+            "Amount",
+            original == null ? null : e.amount,
+            original != null && e.amount >= 0,
+            "money out",
+            "money in");
+    form.addView(amount);
+    EditText date = field(form, "Date (YYYY-MM-DD)", e.date, false);
+    Spinner account = spinner(form, "Account", accounts, accounts.indexOf(e.account));
+    List<String> categories = new ArrayList<>();
+    categories.add("Unassigned / income");
+    categories.addAll(db.names("categories"));
+    Spinner category =
+        spinner(
+            form,
+            "Category",
+            categories,
+            e.category.isEmpty() ? 0 : categories.indexOf(e.category));
+    EditText memo = field(form, "Memo", e.memo, false);
+    CheckBox cleared = new CheckBox(this);
+    cleared.setText("Cleared at institution");
+    cleared.setChecked(e.cleared);
+    form.addView(cleared);
+    dialog(
+        original == null ? "New transaction" : "Edit transaction",
+        form,
+        "Save",
+        () -> {
+          Entry saved = new Entry();
+          saved.id = e.id;
+          saved.amount = amount.cents();
+          saved.date = Finance.date(date.getText().toString(), "uuuu-MM-dd");
+          saved.payee = payee.getText().toString().trim();
+          saved.account = choice(account);
+          saved.category = category.getSelectedItemPosition() == 0 ? "" : choice(category);
+          saved.memo = memo.getText().toString();
+          saved.cleared = cleared.isChecked();
+          db.save(saved, original != null);
+          render();
+        });
+  }
+
+  private void entryActions(Entry e) {
+    String[] options =
+        e.transfer.isEmpty()
+            ? new String[] {"Edit", "Toggle cleared", "Delete"}
+            : new String[] {"Toggle cleared", "Delete transfer pair"};
+    new AlertDialog.Builder(this)
+        .setTitle(e.payee)
+        .setItems(
+            options,
+            (d, n) -> {
+              String op = options[n];
+              if (op.equals("Edit")) editEntry(e);
+              else if (op.equals("Toggle cleared"))
+                attempt(
+                    () -> {
+                      db.cleared(e);
+                      render();
+                    });
+              else
+                new AlertDialog.Builder(this)
+                    .setTitle(
+                        "Delete "
+                            + (e.transfer.isEmpty()
+                                ? "transaction?"
+                                : "both sides of this transfer?"))
+                    .setMessage("This cannot be undone.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(
+                        "Delete",
+                        (a, b) ->
+                            attempt(
+                                () -> {
+                                  db.delete(e);
+                                  render();
+                                }))
+                    .show();
+            })
+        .show();
+  }
+
+  private void transfer() {
+    List<String> accounts = db.names("accounts");
+    if (accounts.size() < 2) {
+      notice("Add at least two accounts first.");
+      return;
+    }
+    LinearLayout form = column();
+    Spinner from = spinner(form, "From", accounts, 0), to = spinner(form, "To", accounts, 1);
+    EditText amount = field(form, "Amount to transfer", "", true),
+        date = field(form, "Date (YYYY-MM-DD)", LocalDate.now().toString(), false);
+    dialog(
+        "Move between accounts",
+        form,
+        "Transfer",
+        () -> {
+          if (choice(from).equals(choice(to)))
+            throw new IllegalArgumentException("Choose different accounts.");
+          long value = Finance.cents(amount.getText().toString(), false);
+          if (value <= 0) throw new IllegalArgumentException("Enter a positive transfer amount.");
+          Entry a = new Entry(), b = new Entry();
+          a.account = choice(from);
+          b.account = choice(to);
+          a.date = b.date = Finance.date(date.getText().toString(), "uuuu-MM-dd");
+          a.amount = -value;
+          b.amount = value;
+          a.payee = "Transfer to " + b.account;
+          b.payee = "Transfer from " + a.account;
+          a.transfer = b.transfer = UUID.randomUUID().toString();
+          db.importEntries(Arrays.asList(a, b), false);
+          render();
+        });
+  }
+
+  private void pick(int code, String mime) {
+    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    i.setType(mime);
+    i.addCategory(Intent.CATEGORY_OPENABLE);
+    startActivityForResult(i, code);
+  }
+
+  private void export(int code) {
+    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    i.setType(code == EXPORT ? "text/csv" : "application/json");
+    i.addCategory(Intent.CATEGORY_OPENABLE);
+    i.putExtra(
+        Intent.EXTRA_TITLE,
+        code == EXPORT
+            ? "pocket-budget-master.csv"
+            : "pocket-budget-backup-" + LocalDate.now() + ".json");
+    i.addFlags(
+        Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+    startActivityForResult(i, code);
+  }
+
+  private String read(Uri uri) throws IOException {
+    try (InputStream in = getContentResolver().openInputStream(uri);
+        ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      if (in == null) throw new IOException("Could not open file.");
+      byte[] chunk = new byte[8192];
+      int count;
+      while ((count = in.read(chunk)) != -1) {
+        if (out.size() + count > 5 * 1024 * 1024)
+          throw new IOException("Choose a file smaller than 5 MB.");
+        out.write(chunk, 0, count);
+      }
+      byte[] bytes = out.toByteArray();
+      try {
+        return StandardCharsets.UTF_8
+            .newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(bytes))
+            .toString();
+      } catch (CharacterCodingException ex) {
+        return new String(bytes, Charset.forName("windows-1252"));
+      }
+    }
+  }
+
+  private void write(Uri uri, String value) throws IOException {
+    try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+      if (out == null) throw new IOException("Could not write file.");
+      out.write(value.getBytes(StandardCharsets.UTF_8));
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (result != RESULT_OK || data == null || data.getData() == null) return;
+    Uri uri = data.getData();
+    try {
+      if (request == IMPORT) {
+        importText = read(uri);
+        mapImport();
+      } else if (request == RESTORE) {
+        String json = read(uri);
+        new org.json.JSONObject(json);
+        new AlertDialog.Builder(this)
+            .setTitle("Replace your entire budget?")
+            .setMessage(
+                "This replaces all accounts, transactions, and allocations with the backup. Save a"
+                    + " full backup first if you want to keep your current data.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(
+                "Replace & restore",
+                (d, w) -> {
+                  try {
+                    db.restore(json);
+                    render();
+                    notice("Budget restored.");
+                  } catch (Exception ex) {
+                    error(ex);
+                  }
+                })
+            .show();
+      } else if (request == EXPORT || request == BACKUP) {
+        write(uri, request == EXPORT ? db.masterCsv() : db.backup());
+        if (request == EXPORT) {
+          try {
+            getContentResolver()
+                .takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            getPreferences(0).edit().putString("master_uri", uri.toString()).apply();
+          } catch (SecurityException ex) {
+            notice("Saved. This provider requires choosing a new file next time.");
+          }
+        }
+        notice("Saved successfully.");
+      }
+    } catch (Exception ex) {
+      error(ex);
+    }
+  }
+
+  private void updateMaster() {
+    String uri = getPreferences(0).getString("master_uri", "");
+    if (uri.isEmpty()) {
+      export(EXPORT);
+      return;
+    }
+    new AlertDialog.Builder(this)
+        .setTitle("Update the saved master CSV?")
+        .setMessage(
+            "Replace that file with a fresh copy of all transactions. Updates happen only when you"
+                + " request them.")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            "Update",
+            (d, w) -> {
+              try {
+                write(Uri.parse(uri), db.masterCsv());
+                notice("Master CSV updated.");
+              } catch (Exception ex) {
+                error(ex);
+              }
+            })
+        .show();
+  }
+
+  private void mapImport() {
+    List<List<String>> rows = Finance.parseCsv(importText, Finance.delimiter(importText));
+    if (rows.isEmpty()) throw new IllegalArgumentException("CSV is empty.");
+    if (CsvImport.isMaster(rows.get(0))) {
+      review(CsvImport.preview(rows, new CsvImport.Mapping(), db.entries()));
+      return;
+    }
+    List<String> accounts = db.names("accounts");
+    if (accounts.isEmpty()) {
+      notice("Add an account before importing an institution CSV.");
+      addAccount();
+      return;
+    }
+    LinearLayout form = column();
+    form.addView(
+        text(
+            (rows.size() - 1)
+                + " rows detected. The first row must contain column names. Amounts and preview use"
+                + " your budget’s "
+                + db.currency()
+                + " currency.",
+            14,
+            MUTED));
+    Spinner account = spinner(form, "Import into account", accounts, 0);
+    List<String> categories = new ArrayList<>();
+    categories.add("Unassigned / income");
+    categories.addAll(db.names("categories"));
+    Spinner category = spinner(form, "Category for these transactions", categories, 0);
+    List<String> headers = rows.get(0), columns = new ArrayList<>();
+    columns.add("Not mapped");
+    columns.addAll(headers);
+    Spinner
+        date =
+            spinner(
+                form,
+                "Date column",
+                columns,
+                CsvImport.guess(headers, "Date", "Transaction Date", "Posting Date", "Posted Date")
+                    + 1),
+        payee =
+            spinner(
+                form,
+                "Payee column",
+                columns,
+                CsvImport.guess(headers, "Payee", "Description", "Merchant", "Name") + 1),
+        amount =
+            spinner(
+                form,
+                "Signed amount (takes priority over debit/credit)",
+                columns,
+                CsvImport.guess(headers, "Amount", "Transaction Amount") + 1),
+        debit =
+            spinner(
+                form,
+                "Debit / withdrawal (positive values)",
+                columns,
+                CsvImport.guess(headers, "Debit", "Withdrawal", "Withdrawals", "Outflow") + 1),
+        credit =
+            spinner(
+                form,
+                "Credit / deposit (positive values)",
+                columns,
+                CsvImport.guess(headers, "Credit", "Deposit", "Deposits", "Inflow") + 1),
+        memo =
+            spinner(
+                form,
+                "Memo column (optional)",
+                columns,
+                CsvImport.guess(headers, "Memo", "Notes") + 1);
+    Spinner format =
+        spinner(
+            form,
+            "Date format",
+            Arrays.asList("M/d/uuuu", "d/M/uuuu", "uuuu-MM-dd", "M-d-uuuu", "d-M-uuuu", "d.M.uuuu"),
+            0);
+    CheckBox reverse = new CheckBox(this);
+    reverse.setText("Reverse signed amounts (positive = spending)");
+    form.addView(reverse);
+    CheckBox comma = new CheckBox(this);
+    comma.setText("Decimal comma (1.234,56)");
+    form.addView(comma);
+    dialog(
+        "Map your CSV",
+        form,
+        "Review",
+        () -> {
+          CsvImport.Mapping m = new CsvImport.Mapping();
+          m.account = choice(account);
+          m.category = category.getSelectedItemPosition() == 0 ? "" : choice(category);
+          m.date = date.getSelectedItemPosition() - 1;
+          m.payee = payee.getSelectedItemPosition() - 1;
+          m.amount = amount.getSelectedItemPosition() - 1;
+          m.debit = debit.getSelectedItemPosition() - 1;
+          m.credit = credit.getSelectedItemPosition() - 1;
+          m.memo = memo.getSelectedItemPosition() - 1;
+          m.pattern = choice(format);
+          m.reverse = reverse.isChecked();
+          m.decimalComma = comma.isChecked();
+          review(CsvImport.preview(rows, m, db.entries()));
+        });
+  }
+
+  private void review(CsvImport.Preview preview) {
+    LinearLayout form = column();
+    form.addView(
+        text(
+            preview.entries.size()
+                + " valid rows · "
+                + preview.duplicates.size()
+                + " possible duplicates · "
+                + preview.errors.size()
+                + " invalid rows",
+            16,
+            INK));
+    if (!preview.errors.isEmpty()) {
+      form.addView(
+          text("Nothing will be imported until these errors are fixed in the CSV.", 14, RED));
+      for (String err : preview.errors.subList(0, Math.min(20, preview.errors.size())))
+        form.addView(text(err, 13, RED));
+      dialog("Fix import errors", form, "Close", () -> {});
+      return;
+    }
+    if (preview.entries.size() > 1500)
+      throw new IllegalArgumentException(
+          "Please split this file into batches of at most 1,500 transactions for review.");
+    form.addView(
+        text(
+            preview.master
+                ? "Master CSV: accounts and categories will be created as needed. Existing"
+                    + " transaction IDs are skipped. Select both sides of any transfer."
+                    + " Allocations require a full backup."
+                : "Possible duplicates start unchecked. Compare them before importing: two genuine"
+                    + " transactions can have the same date, payee, and amount.",
+            14,
+            MUTED));
+    List<CheckBox> boxes = new ArrayList<>();
+    for (Entry e : preview.entries) {
+      CheckBox b = new CheckBox(this);
+      b.setText(
+          e.date
+              + " · "
+              + e.payee
+              + "\n"
+              + money(e.amount)
+              + " · "
+              + e.account
+              + (preview.duplicates.contains(e.id) ? " · Possible duplicate" : ""));
+      b.setChecked(!preview.duplicates.contains(e.id));
+      b.setEnabled(!preview.existingIds.contains(e.id));
+      form.addView(b);
+      boxes.add(b);
+    }
+    dialog(
+        "Review import",
+        form,
+        "Import selected",
+        () -> {
+          List<Entry> selected = new ArrayList<>();
+          for (int i = 0; i < boxes.size(); i++)
+            if (boxes.get(i).isChecked()) selected.add(preview.entries.get(i));
+          if (selected.isEmpty())
+            throw new IllegalArgumentException("Select at least one new transaction.");
+          db.importEntries(selected, preview.master);
+          tab = 2;
+          search = "";
+          onlyUncategorized = false;
+          render();
+          notice("Imported " + selected.size() + " transactions.");
+        });
+  }
+}
