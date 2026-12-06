@@ -24,6 +24,6 @@ if ($Notes) { $ghArgs += @('--notes-file', $Notes) }
 else {
   $ghArgs += @('--notes', "Install: download the APK below on your phone and open it. It installs over an earlier Thank Me Later and keeps your data.`n`nSHA-256: ``$hash``")
 }
-& $gh @args
+& $gh @ghArgs
 if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }
 Write-Host "Published $tag with $apk"
