@@ -1,0 +1,29 @@
+# Builds the signed release APK, copies it to dist/, and publishes it as a GitHub release
+# named after versionName in app/build.gradle. Needs the GitHub CLI signed in (gh auth login).
+# Optional: -Notes path\to\notes.md for the release description.
+param([string]$Notes = '')
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+if (-not $gh) { $gh = 'C:\Program Files\GitHub CLI\gh.exe' }
+
+$version = (Select-String -Path "$root\app\build.gradle" -Pattern "versionName '([^']+)'").Matches[0].Groups[1].Value
+$tag = "v$version"
+& $gh release view $tag --repo adelanovic/thank-me-later *> $null
+if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Raise versionCode and versionName first." }
+
+& "$PSScriptRoot\build.ps1" -Release
+$apk = "$root\dist\thank-me-later-$version.apk"
+New-Item -ItemType Directory -Force "$root\dist" | Out-Null
+Copy-Item "$root\app\build\outputs\apk\release\app-release.apk" $apk -Force
+$hash = (Get-FileHash $apk -Algorithm SHA256).Hash.ToLower()
+
+$ghArgs = @('release', 'create', $tag, $apk, '--repo', 'adelanovic/thank-me-later', '--target', 'main',
+  '--title', "Thank Me Later $version", '--latest')
+if ($Notes) { $ghArgs += @('--notes-file', $Notes) }
+else {
+  $ghArgs += @('--notes', "Install: download the APK below on your phone and open it. It installs over an earlier Thank Me Later and keeps your data.`n`nSHA-256: ``$hash``")
+}
+& $gh @args
+if ($LASTEXITCODE -ne 0) { throw 'Publishing the release failed.' }
+Write-Host "Published $tag with $apk"
