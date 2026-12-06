@@ -103,9 +103,9 @@ public final class WealthActivity extends Activity {
     b.setElevation(0);
     b.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(0x22c2410c),
-            background(primary ? ACCENT_FILL : ACCENT_SOFT, 12),
-            null));
+            ColorStateList.valueOf(Ui.ripple(primary)),
+            background(primary ? ACCENT_FILL : ACCENT_SOFT, 14),
+            background(Color.BLACK, 14)));
     b.setMinHeight(dp(48));
     b.setPadding(dp(12), dp(4), dp(12), dp(4));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
@@ -118,11 +118,9 @@ public final class WealthActivity extends Activity {
   private LinearLayout card() {
     LinearLayout l = col();
     l.setPadding(dp(18), dp(16), dp(18), dp(16));
-    GradientDrawable bg = background(SURFACE, 18);
-    bg.setStroke(dp(1), LINE);
-    l.setBackground(bg);
+    l.setBackground(Ui.card(this));
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-    p.setMargins(0, 0, 0, dp(14));
+    p.setMargins(0, 0, 0, dp(12));
     content.addView(l, p);
     return l;
   }
@@ -139,80 +137,79 @@ public final class WealthActivity extends Activity {
               i.getSystemWindowInsetBottom());
           return i;
         });
-    LinearLayout top = row();
-    top.setPadding(dp(20), dp(10), dp(20), dp(10));
-    Button back = button("‹  Overview", false, this::finish);
-    back.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf(0x22c2410c), background(Color.TRANSPARENT, 12), null));
-    top.addView(back, new LinearLayout.LayoutParams(-2, dp(48)));
-    root.addView(top);
+    root.addView(Ui.backBar(this, "Overview", this::finish));
     ScrollView scroll = new ScrollView(this);
+    scroll.setClipToPadding(false);
     content = col();
-    content.setPadding(dp(20), dp(8), dp(20), dp(28));
+    content.setPadding(dp(16), dp(0), dp(16), dp(28));
     scroll.addView(content);
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     setContentView(root);
     root.requestApplyInsets();
-    content.addView(text("Net worth", 32, INK, true));
-    content.addView(text("Assets, debt, and the bigger picture", 14, MUTED, false));
+    LinearLayout heading = col();
+    heading.setPadding(dp(4), 0, dp(4), dp(10));
+    heading.addView(Ui.eyebrow(this, "Assets, debt, and the bigger picture", MUTED));
+    TextView title = text("Net worth", 30, INK, true);
+    title.setLetterSpacing(-0.02f);
+    title.setPadding(0, dp(2), 0, 0);
+    if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+    heading.addView(title);
+    content.addView(heading);
     WealthStore.Snapshot now = store.snapshot(LocalDate.now().toString());
     LinearLayout hero = card();
-    GradientDrawable heroBackground =
-        new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR, new int[] {HERO, MainActivity.INK_2});
-    heroBackground.setCornerRadius(dp(22));
-    hero.setBackground(heroBackground);
-    hero.addView(text("TOTAL NET WORTH  ·  " + db.currency(), 11, MainActivity.ON_DARK, true));
+    hero.setBackground(Ui.hero(this));
+    hero.setElevation(dp(2));
+    hero.setPadding(dp(20), dp(20), dp(20), dp(18));
+    hero.addView(Ui.eyebrow(this, "Total net worth  ·  " + db.currency(), MainActivity.ON_DARK));
     TextView netFigure = text(money(now.net()), 36, Color.WHITE, true);
+    netFigure.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    netFigure.setLetterSpacing(-0.025f);
     netFigure.setMaxLines(1);
     netFigure.setAutoSizeTextTypeUniformWithConfiguration(
         10, 36, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
     hero.addView(netFigure);
-    LinearLayout summary = row();
-    summary.setOrientation(LinearLayout.VERTICAL);
-    LinearLayout assets = col(), debts = col();
-    assets.addView(text("Assets", 12, MainActivity.ON_DARK, false));
-    assets.addView(text(money(now.assets()), 18, Color.WHITE, true));
-    debts.addView(text("Liabilities", 12, MainActivity.ON_DARK, false));
-    debts.addView(text(money(now.liabilities), 18, MainActivity.ON_DARK_RED, true));
-    summary.addView(assets, new LinearLayout.LayoutParams(-1, -2));
-    summary.addView(debts, new LinearLayout.LayoutParams(-1, -2));
-    hero.addView(summary);
+    // Assets and liabilities stack (never side by side) so long figures keep the full width.
+    LinearLayout summary = col();
+    summary.setPadding(dp(14), dp(10), dp(14), dp(10));
+    summary.setBackground(Ui.fill(this, 0x1affffff, 14));
+    summary.addView(heroStat("Assets", money(now.assets()), Color.WHITE));
+    View split = new View(this);
+    split.setBackgroundColor(0x26ffffff);
+    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 1);
+    sp.setMargins(0, dp(6), 0, dp(6));
+    summary.addView(split, sp);
+    summary.addView(heroStat("Liabilities", money(now.liabilities), MainActivity.ON_DARK_RED));
+    LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(-1, -2);
+    summaryParams.topMargin = dp(12);
+    hero.addView(summary, summaryParams);
     LinearLayout chart = card();
     chart.addView(text("Balance history", 18, INK, true));
-    LinearLayout metrics = row();
-    String[] metricLabels = {"Net worth", "Assets", "Debt"};
-    for (int i = 0; i < metricLabels.length; i++) {
-      final int selectedMetric = i;
-      Button b =
-          button(
-              metricLabels[i],
-              i == metric,
-              () -> {
-                metric = selectedMetric;
-                render();
-              });
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1);
-      p.setMargins(dp(2), dp(4), dp(2), dp(4));
-      metrics.addView(b, p);
-    }
-    chart.addView(metrics);
-    LinearLayout ranges = row();
-    for (int n : new int[] {6, 12, 24}) {
-      Button b =
-          button(
-              n + " months",
-              n == months,
-              () -> {
-                months = n;
-                render();
-              });
-      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1);
-      p.setMargins(dp(2), dp(8), dp(2), dp(8));
-      ranges.addView(b, p);
-    }
-    chart.addView(ranges);
+    LinearLayout.LayoutParams segment = new LinearLayout.LayoutParams(-1, -2);
+    segment.setMargins(0, dp(8), 0, 0);
+    chart.addView(
+        Ui.segmented(
+            this,
+            new String[] {"Net worth", "Assets", "Debt"},
+            metric,
+            i -> {
+              metric = i;
+              render();
+            }),
+        segment);
+    int[] spans = {6, 12, 24};
+    int spanIndex = months == 6 ? 0 : months == 24 ? 2 : 1;
+    LinearLayout.LayoutParams segment2 = new LinearLayout.LayoutParams(-1, -2);
+    segment2.setMargins(0, dp(8), 0, dp(8));
+    chart.addView(
+        Ui.segmented(
+            this,
+            new String[] {"6 months", "12 months", "24 months"},
+            spanIndex,
+            i -> {
+              months = spans[i];
+              render();
+            }),
+        segment2);
     List<WealthStore.Snapshot> timeline = store.timeline(months);
     TextView selected = text("", 13, INK, true);
     java.util.function.IntConsumer show =
@@ -240,6 +237,7 @@ public final class WealthActivity extends Activity {
             false));
     LinearLayout breakdown = card();
     breakdown.addView(text("Assets & liabilities", 18, INK, true));
+    breakdown.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(6)));
     long max = Math.max(1, Math.max(now.assets(), now.liabilities));
     bar(breakdown, "Cash & budget accounts", now.cash, max, ACCENT);
     bar(breakdown, "Investments", now.investments, max, 0xffe8900c);
@@ -251,8 +249,10 @@ public final class WealthActivity extends Activity {
         AppAppearance.night(this) ? 0xffdca382 : 0xff7c2d12);
     bar(breakdown, "Other assets", now.other, max, 0xffb3a397);
     bar(breakdown, "Total debt", now.liabilities, max, RED);
-    content.addView(button("+ Add asset or debt", true, () -> edit(null, null)));
-    content.addView(text("Tracked holdings", 20, INK, true));
+    LinearLayout holdingsHeading = col();
+    holdingsHeading.setPadding(dp(4), dp(12), dp(4), 0);
+    holdingsHeading.addView(Ui.eyebrow(this, "Tracked holdings", MUTED));
+    content.addView(holdingsHeading);
     content.addView(
         text(
             "Budget accounts are already included. Add only holdings and debts not recorded there."
@@ -260,6 +260,8 @@ public final class WealthActivity extends Activity {
             13,
             MUTED,
             false));
+    content.getChildAt(content.getChildCount() - 1).setPadding(dp(4), dp(2), dp(4), dp(4));
+    content.addView(button("+ Add asset or debt", true, () -> edit(null, null)));
     if (store.items().isEmpty()) {
       LinearLayout empty = card();
       empty.addView(text("Start with your bigger balances", 18, INK, true));
@@ -274,19 +276,33 @@ public final class WealthActivity extends Activity {
     for (WealthStore.Item item : store.items()) {
       WealthStore.Valuation v = store.latest(item, LocalDate.now().toString());
       LinearLayout c = card();
-      c.addView(text(label(item.kind).toUpperCase(Locale.ROOT), 10, ACCENT, true));
-      LinearLayout heading = row();
-      heading.addView(text(item.name, 18, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-      heading.addView(text("›", 24, MUTED, false));
-      c.addView(heading);
+      c.setBackground(
+          new RippleDrawable(
+              ColorStateList.valueOf(Ui.ripple(false)),
+              Ui.card(this),
+              Ui.fill(this, Color.BLACK, Ui.RADIUS_CARD)));
+      c.addView(Ui.eyebrow(this, label(item.kind), item.kind.equals("debt") ? RED : ACCENT));
+      LinearLayout itemHeading = row();
+      itemHeading.addView(
+          text(item.name, 18, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+      ImageView chevron = new ImageView(this);
+      chevron.setImageDrawable(new MainActivity.Glyph(MainActivity.Glyph.RIGHT, MUTED, dp(16)));
+      chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      itemHeading.addView(chevron, new LinearLayout.LayoutParams(dp(16), dp(16)));
+      c.addView(itemHeading);
       if (v != null) {
         long net = item.kind.equals("debt") ? -v.value : v.value - v.debt;
-        c.addView(
+        TextView netText =
             text(
                 money(net) + (item.kind.equals("property") ? " equity" : ""),
-                25,
+                24,
                 net < 0 ? RED : INK,
-                true));
+                true);
+        netText.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        netText.setMaxLines(1);
+        netText.setAutoSizeTextTypeUniformWithConfiguration(
+            10, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        c.addView(netText);
         if (item.kind.equals("property"))
           c.addView(
               text("Value " + money(v.value) + "  ·  Mortgage " + money(v.debt), 12, MUTED, false));
@@ -295,6 +311,7 @@ public final class WealthActivity extends Activity {
       c.setContentDescription(
           item.name + ", " + label(item.kind) + ". View history or update balance.");
       c.setFocusable(true);
+      c.setClickable(true);
       c.setOnClickListener(w -> details(item));
     }
     content.addView(button("Export valuation history CSV", false, this::export));
@@ -307,17 +324,41 @@ public final class WealthActivity extends Activity {
             false));
   }
 
+  private LinearLayout heroStat(String label, String value, int color) {
+    LinearLayout c = col();
+    TextView l = text(label, 12, MainActivity.ON_DARK, false);
+    l.setPadding(0, 0, 0, 0);
+    c.addView(l);
+    TextView v = text(value, 18, color, true);
+    v.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    v.setPadding(0, dp(2), 0, 0);
+    v.setMaxLines(1);
+    v.setAutoSizeTextTypeUniformWithConfiguration(
+        10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    c.addView(v, new LinearLayout.LayoutParams(-1, -2));
+    return c;
+  }
+
   private void bar(LinearLayout parent, String label, long amount, long max, int color) {
     LinearLayout r = row();
     r.setOrientation(LinearLayout.VERTICAL);
-    r.addView(text(label, 12, MUTED, false), new LinearLayout.LayoutParams(-1, -2));
-    r.addView(text(money(amount), 13, INK, true));
+    LinearLayout labelRow = row();
+    View dot = new View(this);
+    dot.setBackground(background(color, 99));
+    LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(8), dp(8));
+    dotParams.setMarginEnd(dp(8));
+    labelRow.addView(dot, dotParams);
+    labelRow.addView(text(label, 13, MUTED, false), new LinearLayout.LayoutParams(0, -2, 1));
+    r.addView(labelRow, new LinearLayout.LayoutParams(-1, -2));
+    TextView value = text(money(amount), 15, INK, true);
+    value.setPadding(dp(16), 0, 0, dp(2));
+    r.addView(value);
     parent.addView(r);
     FrameLayout track = new FrameLayout(this);
-    track.setBackground(background(LINE, 4));
+    track.setBackground(background(LINE, 99));
     View fill = new View(this);
-    fill.setBackground(background(color, 4));
-    track.addView(fill, new FrameLayout.LayoutParams(0, dp(5)));
+    fill.setBackground(background(color, 99));
+    track.addView(fill, new FrameLayout.LayoutParams(0, dp(8)));
     track.addOnLayoutChangeListener(
         (v, l, t, rr, b, ol, ot, or, ob) -> {
           android.view.ViewGroup.LayoutParams p = fill.getLayoutParams();
@@ -327,8 +368,8 @@ public final class WealthActivity extends Activity {
             fill.setLayoutParams(p);
           }
         });
-    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(5));
-    p.setMargins(0, dp(2), 0, dp(14));
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(8));
+    p.setMargins(0, dp(4), 0, dp(14));
     parent.addView(track, p);
   }
 
@@ -346,12 +387,19 @@ public final class WealthActivity extends Activity {
   }
 
   private EditText field(LinearLayout form, String label, String value, boolean number) {
-    form.addView(text(label, 12, MUTED, true));
+    TextView l = text(label, 13, MUTED, true);
+    l.setPadding(0, dp(12), 0, dp(6));
+    form.addView(l);
     EditText e = new EditText(this);
+    e.setId(View.generateViewId());
+    l.setLabelFor(e.getId());
     e.setText(value);
     e.setTextSize(16);
+    e.setTextColor(INK);
     e.setSingleLine(true);
     e.setMinHeight(dp(48));
+    e.setPadding(dp(14), dp(10), dp(14), dp(10));
+    e.setBackground(Ui.input(this));
     if (number)
       e.setInputType(
           android.text.InputType.TYPE_CLASS_NUMBER
@@ -398,7 +446,9 @@ public final class WealthActivity extends Activity {
             new String[] {"Investment", "Property", "Debt", "Other asset"}));
     type.setMinimumHeight(dp(48));
     if (item == null) {
-      form.addView(text("Type", 12, MUTED, true));
+      TextView typeLabel = text("Type", 13, MUTED, true);
+      typeLabel.setPadding(0, dp(12), 0, dp(6));
+      form.addView(typeLabel);
       form.addView(type);
     } else type.setSelection(Arrays.asList(kinds).indexOf(item.kind));
     WealthStore.Valuation current =
@@ -444,6 +494,7 @@ public final class WealthActivity extends Activity {
             13,
             MUTED,
             false));
+    form.getChildAt(form.getChildCount() - 1).setPadding(0, dp(14), 0, 0);
     dialog(
         item == null ? "Add asset or debt" : "Update " + item.name,
         form,

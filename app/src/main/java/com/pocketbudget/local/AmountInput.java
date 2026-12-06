@@ -29,13 +29,19 @@ final class AmountInput extends LinearLayout {
     heading.setText(label);
     heading.setTextColor(MainActivity.MUTED);
     heading.setTextSize(13);
+    heading.setTypeface(Ui.medium());
+    heading.setPadding(0, 0, 0, dp(6));
     addView(heading);
     magnitude = new EditText(context);
     magnitude.setId(View.generateViewId());
     heading.setLabelFor(magnitude.getId());
     magnitude.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
     magnitude.setSingleLine(true);
-    magnitude.setTextSize(18);
+    magnitude.setTextSize(20);
+    magnitude.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+    magnitude.setFontFeatureSettings("tnum");
+    magnitude.setHint("0.00");
+    magnitude.setHintTextColor(MainActivity.LINE);
     magnitude.setMinHeight(dp(52));
     magnitude.setPadding(dp(14), dp(10), dp(14), dp(10));
     magnitude.setText(value == null ? "" : Finance.decimal(Math.abs(value)));
@@ -43,6 +49,7 @@ final class AmountInput extends LinearLayout {
     direction = new Switch(context);
     direction.setMinHeight(dp(52));
     direction.setTextSize(15);
+    direction.setTypeface(Ui.medium());
     direction.setShowText(true);
     direction.setTextOff("−");
     direction.setTextOn("+");
@@ -50,6 +57,7 @@ final class AmountInput extends LinearLayout {
     direction.setChecked(positive);
     addView(direction, new LayoutParams(-1, -2));
     direction.setOnCheckedChangeListener((button, checked) -> update());
+    magnitude.setOnFocusChangeListener((v, focused) -> update());
     update();
   }
 
@@ -70,7 +78,7 @@ final class AmountInput extends LinearLayout {
     GradientDrawable bg = new GradientDrawable();
     bg.setColor(MainActivity.SURFACE);
     bg.setCornerRadius(dp(12));
-    bg.setStroke(dp(1), color);
+    bg.setStroke(dp(magnitude.hasFocus() ? 2 : 1), color);
     magnitude.setBackground(bg);
   }
 

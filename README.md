@@ -23,7 +23,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.4.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/pocket-budget-0.5.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 

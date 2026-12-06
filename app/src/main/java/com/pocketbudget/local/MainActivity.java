@@ -36,13 +36,12 @@ public final class MainActivity extends Activity {
   // Palette — shared with other screens (see design notes).
   // Warm "tangerine pocket" palette, matching the launcher icon (res/drawable/ic_wallet_*.xml).
   static int INK = 0xff24160e, // primary text
-      INK_2 = 0xff6a2a0c, // hero gradient end (burnt sienna)
+      INK_2 = 0xff7c2d0e, // hero gradient end (burnt sienna)
       MUTED = 0xff6b5a4e, // secondary text (≥4.5:1 on SURFACE and BG)
       LINE = 0xffece2d8, // hairlines, outlines
       BG = 0xfffaf5f0, // app background (warm paper)
       SURFACE = 0xffffffff, // grouped lists, nav bar
-      ACCENT = 0xffc2410c, // burnt orange: filled controls w/ white text, inflows, active (≥5:1 vs
-      // white)
+      ACCENT = 0xffc2410c, // burnt orange: filled controls w/ white text, links, active state
       ACCENT_BRIGHT =
           0xfff76707, // bright tangerine: decorative only (meters, chart fill, highlights)
       ACCENT_SOFT = 0xffffeddf, // tonal fills, selected nav pill
@@ -54,7 +53,8 @@ public final class MainActivity extends Activity {
       ON_DARK_RED = 0xffffa3b4,
       ON_DARK_ACCENT = 0xffffb577;
   static int GREEN = 0xff16733d, GREEN_SOFT = 0xffe5f5eb;
-  static final int HERO = 0xff24160e, ACCENT_FILL = 0xffc2410c;
+  static int HERO = 0xff2a170d; // hero gradient start (espresso)
+  static final int ACCENT_FILL = 0xffc2410c;
   private static final int PRIMARY = 0, TONAL = 1, GHOST = 2, LIGHT = 3, GLASS = 4;
   private static final int IMPORT = 10, RESTORE = 11, EXPORT = 12, BACKUP = 13;
   private BudgetDb db;
@@ -342,7 +342,7 @@ public final class MainActivity extends Activity {
   private Drawable pressable(int fill, int radius, boolean onDark) {
     GradientDrawable mask = bg(Color.BLACK, radius);
     return new RippleDrawable(
-        ColorStateList.valueOf(onDark ? 0x33ffffff : 0x1fc2410c), bg(fill, radius), mask);
+        ColorStateList.valueOf(Ui.ripple(onDark)), bg(fill, radius), mask);
   }
 
   private void clickable(View v, Runnable action) {
@@ -439,15 +439,13 @@ public final class MainActivity extends Activity {
     r.setMinimumHeight(dp(48));
     weighted(r, eyebrow(label, MUTED));
     if (action != null) r.addView(button(action, Glyph.PLUS, GHOST, run));
-    content.addView(r, margins(-1, -2, 14, 0));
+    content.addView(r, margins(-1, -2, 20, 0));
   }
 
   /** A grouped list surface; add rows with item(). */
   private LinearLayout group(LinearLayout parent) {
     LinearLayout g = column();
-    GradientDrawable d = bg(SURFACE, 18);
-    d.setStroke(dp(1), LINE);
-    g.setBackground(d);
+    g.setBackground(Ui.card(this));
     g.setClipToOutline(true);
     parent.addView(g, margins(-1, -2, 2, 6));
     return g;
@@ -576,7 +574,7 @@ public final class MainActivity extends Activity {
     root.setBackgroundColor(BG);
 
     LinearLayout header = row();
-    header.setPadding(dp(20), dp(14), dp(12), dp(6));
+    header.setPadding(dp(20), dp(14), dp(16), dp(10));
     LinearLayout heading = column();
     String[] eyebrows = {
       LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())),
@@ -585,8 +583,8 @@ public final class MainActivity extends Activity {
       "On this device"
     };
     heading.addView(eyebrow(eyebrows[tab], MUTED));
-    TextView title = strong(TABS[tab], 28, INK);
-    title.setLetterSpacing(-0.015f);
+    TextView title = strong(TABS[tab], 30, INK);
+    title.setLetterSpacing(-0.02f);
     if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
     heading.addView(title);
     weighted(header, heading);
@@ -634,7 +632,7 @@ public final class MainActivity extends Activity {
               0,
               insets.getSystemWindowInsetRight(),
               keyboard ? bottom : 0);
-          header.setPadding(dp(20), dp(14) + insets.getSystemWindowInsetTop(), dp(12), dp(6));
+          header.setPadding(dp(20), dp(14) + insets.getSystemWindowInsetTop(), dp(16), dp(10));
           nav.setVisibility(keyboard ? View.GONE : View.VISIBLE);
           rule.setVisibility(keyboard ? View.GONE : View.VISIBLE);
           nav.setPadding(dp(8), dp(6), dp(8), dp(6) + (keyboard ? 0 : bottom));
@@ -668,7 +666,7 @@ public final class MainActivity extends Activity {
     t.setCompoundDrawablePadding(dp(3));
     t.setMinHeight(dp(56));
     t.setPadding(0, dp(4), 0, dp(4));
-    RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(0x1fc2410c), null, null);
+    RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(Ui.ripple(false)), null, null);
     ripple.setRadius(dp(32));
     t.setBackground(ripple);
     t.setSelected(selected);
@@ -678,9 +676,7 @@ public final class MainActivity extends Activity {
 
   private void monthPicker() {
     LinearLayout r = row();
-    GradientDrawable d = bg(SURFACE, 16);
-    d.setStroke(1, LINE);
-    r.setBackground(d);
+    r.setBackground(Ui.card(this));
     r.setPadding(dp(4), dp(4), dp(4), dp(4));
     r.addView(
         iconButton(
@@ -713,12 +709,10 @@ public final class MainActivity extends Activity {
 
   private LinearLayout hero(LinearLayout parent) {
     LinearLayout hero = column();
-    GradientDrawable hb =
-        new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {HERO, INK_2});
-    hb.setCornerRadius(dp(22));
-    hero.setBackground(hb);
-    hero.setPadding(dp(20), dp(18), dp(20), dp(16));
-    parent.addView(hero, margins(-1, -2, 4, 8));
+    hero.setBackground(Ui.hero(this));
+    hero.setElevation(dp(2));
+    hero.setPadding(dp(20), dp(20), dp(20), dp(18));
+    parent.addView(hero, margins(-1, -2, 4, 12));
     return hero;
   }
 
@@ -891,21 +885,25 @@ public final class MainActivity extends Activity {
       LinearLayout col = column();
       LinearLayout top = row();
       top.setOrientation(LinearLayout.VERTICAL);
-      top.addView(text(category, 16, INK));
-      top.addView(
+      top.addView(strong(category, 16, INK));
+      TextView availablePill =
           pill(
               money(available),
-              available < 0 ? RED_SOFT : available == 0 ? BG : ACCENT_SOFT,
-              available < 0 ? RED : available == 0 ? MUTED : ACCENT));
+              available < 0 ? RED_SOFT : available == 0 ? BG : GREEN_SOFT,
+              available < 0 ? RED : available == 0 ? MUTED : GREEN);
+      availablePill.setContentDescription("Available " + money(available));
+      LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+      pp.topMargin = dp(6);
+      top.addView(availablePill, pp);
       col.addView(top);
       TextView meta =
           text("Assigned " + money(assigned) + "\nActivity " + money(activity), 13, MUTED);
       meta.setFontFeatureSettings("tnum");
-      col.addView(meta, margins(-1, -2, 2, 0));
+      col.addView(meta, margins(-1, -2, 6, 0));
       long spent = Math.max(0, -activity);
       long pool = spent + Math.max(0, available);
       int permille = available < 0 ? 1000 : pool <= 0 ? 0 : (int) (spent * 1000 / pool);
-      col.addView(meter(permille, available < 0 ? RED : ACCENT_BRIGHT), margins(-1, dp(4), 8, 0));
+      col.addView(meter(permille, available < 0 ? RED : ACCENT_BRIGHT), margins(-1, dp(6), 10, 2));
       weighted(r, col);
     }
   }
@@ -927,7 +925,8 @@ public final class MainActivity extends Activity {
     LinearLayout searchRow = row();
     EditText query = new EditText(this);
     query.setText(search);
-    query.setHint("Search payee, account, category, or memo");
+    query.setHint("Search transactions");
+    query.setContentDescription("Search payee, account, category, or memo");
     query.setHintTextColor(MUTED);
     query.setTextColor(INK);
     query.setTextSize(15);
@@ -952,7 +951,7 @@ public final class MainActivity extends Activity {
         });
     weighted(searchRow, query);
     searchRow.addView(gap(8));
-    searchRow.addView(button("Search", -1, PRIMARY, runSearch));
+    searchRow.addView(button("Search", -1, TONAL, runSearch));
     content.addView(searchRow, margins(-1, -2, 4, 4));
 
     LinearLayout filterRow = row();
@@ -1064,14 +1063,23 @@ public final class MainActivity extends Activity {
     LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
     cp.setMarginEnd(dp(12));
     r.addView(col, cp);
-    LinearLayout right = column();
-    right.setGravity(Gravity.END);
-    right.addView(figure(signed(e.amount), 15, e.amount > 0 ? ACCENT : INK));
-    TextView status = text(e.cleared ? "Cleared" : "Uncleared", 12, MUTED);
-    right.addView(status, margins(-2, -2, 2, 0));
+    // Second line: clearing status on the left, the full signed amount right-aligned. The amount
+    // gets every remaining pixel so even very large figures fit on a 320dp screen.
+    LinearLayout bottom = row();
+    TextView status = text(e.cleared ? "Cleared" : "Uncleared", 11, e.cleared ? GREEN : MUTED);
+    status.setTypeface(medium());
+    status.setPadding(dp(8), dp(2), dp(8), dp(2));
+    status.setBackground(bg(e.cleared ? GREEN_SOFT : BG, 99));
+    bottom.addView(status);
+    TextView amount = figure(signed(e.amount), 16, e.amount > 0 ? GREEN : INK);
+    amount.setGravity(Gravity.END);
+    LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, -2, 1);
+    ap.setMarginStart(dp(12));
+    bottom.addView(amount, ap);
     r.setOrientation(LinearLayout.VERTICAL);
+    r.setGravity(Gravity.NO_GRAVITY);
     col.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-    r.addView(right, new LinearLayout.LayoutParams(-1, -2));
+    r.addView(bottom, margins(-1, -2, 8, 0));
   }
 
   private void files() {
@@ -1133,6 +1141,14 @@ public final class MainActivity extends Activity {
     night.setTextColor(INK);
     night.setMinHeight(dp(52));
     night.setPadding(dp(16), dp(8), dp(16), dp(8));
+    night.setTextSize(16);
+    night.setTypeface(medium());
+    night.setThumbTintList(
+        new ColorStateList(
+            new int[][] {{android.R.attr.state_checked}, {}}, new int[] {ACCENT, SURFACE}));
+    night.setTrackTintList(
+        new ColorStateList(
+            new int[][] {{android.R.attr.state_checked}, {}}, new int[] {ACCENT_SOFT, LINE}));
     night.setChecked(AppAppearance.night(this));
     g.addView(night, new LinearLayout.LayoutParams(-1, -2));
     night.setOnCheckedChangeListener(
@@ -1153,7 +1169,7 @@ public final class MainActivity extends Activity {
     LinearLayout privacy = row();
     privacy.setGravity(Gravity.TOP);
     privacy.setPadding(dp(16), dp(16), dp(16), dp(16));
-    GradientDrawable pd = bg(ACCENT_SOFT, 18);
+    GradientDrawable pd = bg(ACCENT_SOFT, Ui.RADIUS_CARD);
     privacy.setBackground(pd);
     privacy.addView(tile(Glyph.SHIELD, SURFACE, ACCENT));
     LinearLayout pc = column();
@@ -1169,7 +1185,7 @@ public final class MainActivity extends Activity {
         margins(-1, -2, 4, 0));
     weighted(privacy, pc);
     content.addView(privacy, margins(-1, -2, 18, 8));
-    TextView footer = text("Pocket Budget 0.3 · Independent personal budgeting app", 12, MUTED);
+    TextView footer = text("Pocket Budget · Independent personal budgeting app", 12, MUTED);
     footer.setGravity(Gravity.CENTER);
     content.addView(footer, margins(-1, -2, 8, 0));
   }

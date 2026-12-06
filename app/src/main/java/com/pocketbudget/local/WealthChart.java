@@ -19,6 +19,7 @@ public final class WealthChart extends View {
   private final int metric;
   private int selected;
   private final float density;
+  private final DashPathEffect dash;
 
   public WealthChart(
       Context context,
@@ -33,6 +34,7 @@ public final class WealthChart extends View {
     this.metric = metric;
     selected = data.size() - 1;
     density = getResources().getDisplayMetrics().density;
+    dash = new DashPathEffect(new float[] {px(3), px(4)}, 0);
     setFocusable(true);
     setClickable(true);
     setContentDescription(
@@ -94,14 +96,19 @@ public final class WealthChart extends View {
         low = min - spread * .12,
         high = max + spread * .12;
     paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-    paint.setTextSize(px(10));
+    paint.setTextSize(px(11));
     paint.setStrokeWidth(px(1));
     for (int i = 0; i < 4; i++) {
       float y = top + (bottom - top) * i / 3;
       paint.setColor(MainActivity.LINE);
+      // Baseline solid, interior gridlines dashed so the series stays the loudest thing.
+      paint.setPathEffect(i == 3 ? null : dash);
       canvas.drawLine(left, y, right, y, paint);
+      paint.setPathEffect(null);
       paint.setColor(MainActivity.MUTED);
-      canvas.drawText(compact(high - (high - low) * i / 3), 0, y + px(4), paint);
+      String tick = compact(high - (high - low) * i / 3);
+      canvas.drawText(
+          tick, Math.max(0, left - px(8) - paint.measureText(tick)), y + px(4), paint);
     }
     float[] xs = new float[data.size()], ys = new float[data.size()];
     Path path = new Path();
@@ -117,7 +124,7 @@ public final class WealthChart extends View {
     fill.close();
     int series = (metric == 2 ? MainActivity.RED : MainActivity.ACCENT_BRIGHT) & 0x00ffffff;
     paint.setShader(
-        new LinearGradient(0, top, 0, bottom, series | 0x33000000, series, Shader.TileMode.CLAMP));
+        new LinearGradient(0, top, 0, bottom, series | 0x47000000, series, Shader.TileMode.CLAMP));
     paint.setStyle(Paint.Style.FILL);
     canvas.drawPath(fill, paint);
     paint.setShader(null);
@@ -125,16 +132,22 @@ public final class WealthChart extends View {
     paint.setStyle(Paint.Style.STROKE);
     paint.setStrokeWidth(px(2.5f));
     paint.setStrokeJoin(Paint.Join.ROUND);
+    paint.setStrokeCap(Paint.Cap.ROUND);
     canvas.drawPath(path, paint);
     paint.setStyle(Paint.Style.FILL);
-    paint.setColor(MainActivity.LINE);
+    paint.setColor(MainActivity.MUTED & 0x66ffffff);
     paint.setStrokeWidth(px(1));
+    paint.setPathEffect(dash);
     canvas.drawLine(xs[selected], top, xs[selected], bottom, paint);
+    paint.setPathEffect(null);
     if (data.get(selected).missing == 0) {
-      paint.setColor(metric == 2 ? MainActivity.RED : MainActivity.ACCENT);
-      canvas.drawCircle(xs[selected], ys[selected], px(5), paint);
+      int seriesColor = metric == 2 ? MainActivity.RED : MainActivity.ACCENT;
+      paint.setColor((seriesColor & 0x00ffffff) | 0x33000000);
+      canvas.drawCircle(xs[selected], ys[selected], px(11), paint);
+      paint.setColor(seriesColor);
+      canvas.drawCircle(xs[selected], ys[selected], px(5.5f), paint);
       paint.setColor(MainActivity.SURFACE);
-      canvas.drawCircle(xs[selected], ys[selected], px(2), paint);
+      canvas.drawCircle(xs[selected], ys[selected], px(2.5f), paint);
     }
     if (firstComplete > 0) {
       paint.setColor(MainActivity.MUTED);

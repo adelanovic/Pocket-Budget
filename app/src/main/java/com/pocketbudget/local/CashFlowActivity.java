@@ -192,7 +192,7 @@ public final class CashFlowActivity extends Activity {
     b.setTextColor(style == PRIMARY ? Color.WHITE : MainActivity.ACCENT);
     b.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(style == PRIMARY ? 0x33ffffff : 0x1fc2410c),
+            ColorStateList.valueOf(Ui.ripple(style == PRIMARY)),
             bg(fill, 14),
             bg(Color.BLACK, 14)));
     b.setStateListAnimator(null);
@@ -215,7 +215,7 @@ public final class CashFlowActivity extends Activity {
   private LinearLayout card(int fill, int stroke) {
     LinearLayout l = column();
     l.setPadding(dp(18), dp(16), dp(18), dp(16));
-    GradientDrawable d = bg(fill, 18);
+    GradientDrawable d = bg(fill, Ui.RADIUS_CARD);
     if (stroke != 0) d.setStroke(dp(1), stroke);
     l.setBackground(d);
     content.addView(l, margins(0, 12));
@@ -247,26 +247,24 @@ public final class CashFlowActivity extends Activity {
               i.getSystemWindowInsetBottom());
           return i;
         });
-    LinearLayout top = row();
-    top.setPadding(dp(12), dp(6), dp(12), dp(6));
-    Button back = button("‹  Back", GHOST, this::finish);
-    back.setContentDescription("Back");
-    top.addView(back, new LinearLayout.LayoutParams(-2, dp(48)));
-    root.addView(top);
+    root.addView(Ui.backBar(this, "Overview", this::finish));
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
     content = column();
-    content.setPadding(dp(20), dp(4), dp(20), dp(28));
+    content.setPadding(dp(16), 0, dp(16), dp(28));
     scroll.addView(content);
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     setContentView(root);
     root.requestApplyInsets();
 
-    content.addView(text("Cash flow", 30, MainActivity.INK, true));
-    content.addView(
-        text(
-            "Where this month's money came from, and where it went", 14, MainActivity.MUTED, false),
-        margins(0, 8));
+    LinearLayout heading = column();
+    heading.setPadding(dp(4), 0, dp(4), dp(10));
+    heading.addView(eyebrow("Where money came from and went", MainActivity.MUTED));
+    TextView title = text("Cash flow", 30, MainActivity.INK, true);
+    title.setLetterSpacing(-0.02f);
+    if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+    heading.addView(title, margins(2, 0));
+    content.addView(heading);
     monthSelector();
 
     List<String> accounts = db.names("accounts");
@@ -283,16 +281,17 @@ public final class CashFlowActivity extends Activity {
 
   private void monthSelector() {
     LinearLayout r = row();
-    Button prev =
-        button(
-            "‹",
-            TONAL,
+    r.setBackground(Ui.card(this));
+    r.setPadding(dp(4), dp(4), dp(4), dp(4));
+    ImageButton prev =
+        arrow(
+            MainActivity.Glyph.LEFT,
+            true,
             () -> {
               month = month.minusMonths(1);
               render();
             });
     prev.setContentDescription("Previous month");
-    prev.setTextSize(20);
     r.addView(prev, new LinearLayout.LayoutParams(dp(48), dp(48)));
     TextView label =
         text(
@@ -304,30 +303,36 @@ public final class CashFlowActivity extends Activity {
     label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     r.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
     boolean latest = !month.isBefore(YearMonth.now());
-    Button next =
-        button(
-            "›",
-            TONAL,
+    ImageButton next =
+        arrow(
+            MainActivity.Glyph.RIGHT,
+            !latest,
             () -> {
               month = month.plusMonths(1);
               render();
             });
     next.setContentDescription("Next month");
-    next.setTextSize(20);
     next.setEnabled(!latest);
-    next.setAlpha(latest ? 0.35f : 1f);
     r.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
-    content.addView(r, margins(4, 12));
+    content.addView(r, margins(0, 12));
+  }
+
+  private ImageButton arrow(int glyph, boolean enabled, Runnable action) {
+    ImageButton b = new ImageButton(this);
+    b.setImageDrawable(
+        new MainActivity.Glyph(
+            glyph, enabled ? MainActivity.INK : MainActivity.LINE, dp(22)));
+    b.setScaleType(ImageView.ScaleType.CENTER);
+    b.setBackground(Ui.pressable(this, Color.TRANSPARENT, 24, false));
+    b.setOnClickListener(v -> action.run());
+    return b;
   }
 
   private void hero(CashFlowData.Result r) {
     LinearLayout hero = column();
-    GradientDrawable hb =
-        new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR, new int[] {MainActivity.HERO, 0xff6a2a0c});
-    hb.setCornerRadius(dp(22));
-    hero.setBackground(hb);
-    hero.setPadding(dp(20), dp(18), dp(20), dp(16));
+    hero.setBackground(Ui.hero(this));
+    hero.setElevation(dp(2));
+    hero.setPadding(dp(20), dp(20), dp(20), dp(18));
     content.addView(hero, margins(0, 12));
     long net = r.netSaved();
     String eyebrow =
@@ -351,9 +356,9 @@ public final class CashFlowActivity extends Activity {
                         ? "Withdrawals exceeded contributions"
                         : "No income recorded this month";
     hero.addView(text(note, 13, MainActivity.ON_DARK, false));
-    LinearLayout stats = row();
-    stats.setOrientation(LinearLayout.VERTICAL);
-    stats.setPadding(0, dp(14), 0, 0);
+    LinearLayout stats = column();
+    stats.setPadding(dp(14), dp(8), dp(14), dp(8));
+    stats.setBackground(bg(0x1affffff, 14));
     stat(stats, "Income", money(r.income), Color.WHITE);
     stat(stats, "Spending", money(r.spending), Color.WHITE);
     boolean kept = r.poolChange >= 0;
@@ -362,15 +367,17 @@ public final class CashFlowActivity extends Activity {
         kept ? "Left over" : "Drawn down",
         money(Math.abs(r.poolChange)),
         kept ? MainActivity.ON_DARK_ACCENT : MainActivity.ON_DARK_RED);
-    hero.addView(stats);
+    hero.addView(stats, margins(14, 0));
   }
 
+  /** Label over figure, stacked so very large amounts keep the full row width at 320dp. */
   private void stat(LinearLayout parent, String label, String value, int color) {
     LinearLayout c = column();
+    c.setPadding(0, dp(4), 0, dp(4));
     c.addView(text(label, 12, MainActivity.ON_DARK, false));
     TextView f = figure(value, 16, color);
     f.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, TypedValue.COMPLEX_UNIT_SP);
-    c.addView(f);
+    c.addView(f, new LinearLayout.LayoutParams(-1, -2));
     parent.addView(c, new LinearLayout.LayoutParams(-1, -2));
   }
 

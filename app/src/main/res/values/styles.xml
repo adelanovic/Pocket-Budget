@@ -1,7 +1,8 @@
 <resources>
     <!-- Palette mirrors MainActivity tokens (matches the tangerine launcher icon):
          INK #24160E, ACCENT #C2410C, ACCENT_BRIGHT #F76707, ACCENT_SOFT #FFEDDF,
-         BG #FAF5F0, SURFACE #FFFFFF, MUTED #6B5A4E, LINE #ECE2D8 -->
+         BG #FAF5F0, SURFACE #FFFFFF, MUTED #6B5A4E, LINE #ECE2D8.
+         Night values live in AppAppearance (BG #171310, SURFACE #261F1A, LINE #3F332B). -->
     <style name="AppThemeBase" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:colorPrimary">#24160E</item>
@@ -9,6 +10,7 @@
         <item name="android:colorAccent">#C2410C</item>
         <item name="android:colorControlActivated">#C2410C</item>
         <item name="android:colorControlHighlight">#1FC2410C</item>
+        <item name="android:colorControlNormal">#6B5A4E</item>
         <item name="android:textColorPrimary">#24160E</item>
         <item name="android:textColorSecondary">#6B5A4E</item>
         <item name="android:textColorHighlight">#55F76707</item>
@@ -25,6 +27,8 @@
         <item name="android:colorPrimaryDark">#171310</item>
         <item name="android:colorAccent">#FFAD78</item>
         <item name="android:colorControlActivated">#FFAD78</item>
+        <item name="android:colorControlHighlight">#24FFAD78</item>
+        <item name="android:colorControlNormal">#C5B5A8</item>
         <item name="android:textColorPrimary">#F7EDE5</item>
         <item name="android:textColorSecondary">#C5B5A8</item>
         <item name="android:colorBackground">#261F1A</item>

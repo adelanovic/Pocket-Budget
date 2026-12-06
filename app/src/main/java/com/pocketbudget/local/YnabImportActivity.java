@@ -14,7 +14,7 @@ import java.util.*;
 
 /** File-only migration: the system picker grants access only to the selected exports. */
 public final class YnabImportActivity extends Activity {
-  private LinearLayout content;
+  private LinearLayout content, page;
   private YnabImport.Sources source;
   private final Map<String, Spinner> types = new LinkedHashMap<>();
   private static final String[] KINDS = {"budget", "investment", "debt", "asset"};
@@ -73,10 +73,10 @@ public final class YnabImportActivity extends Activity {
   }
 
   private void screen(String title) {
-    ScrollView scroll = new ScrollView(this);
-    scroll.setFillViewport(true);
-    scroll.setBackgroundColor(MainActivity.BG);
-    scroll.setOnApplyWindowInsetsListener(
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setBackgroundColor(MainActivity.BG);
+    root.setOnApplyWindowInsetsListener(
         (v, i) -> {
           v.setPadding(
               i.getSystemWindowInsetLeft(),
@@ -85,17 +85,60 @@ public final class YnabImportActivity extends Activity {
               i.getSystemWindowInsetBottom());
           return i;
         });
-    content = new LinearLayout(this);
-    content.setOrientation(LinearLayout.VERTICAL);
-    content.setPadding(dp(22), dp(16), dp(22), dp(24));
-    scroll.addView(content);
-    setContentView(scroll);
-    button(
-        "Back",
-        () -> {
-          if (!busy) finish();
-        });
-    text(title, 26, MainActivity.INK);
+    root.addView(
+        Ui.backBar(
+            this,
+            "Files",
+            () -> {
+              if (!busy) finish();
+            }));
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    page = new LinearLayout(this);
+    page.setOrientation(LinearLayout.VERTICAL);
+    page.setPadding(dp(16), 0, dp(16), dp(28));
+    scroll.addView(page);
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    setContentView(root);
+    root.requestApplyInsets();
+    content = page;
+    LinearLayout heading = new LinearLayout(this);
+    heading.setOrientation(LinearLayout.VERTICAL);
+    heading.setPadding(dp(4), 0, dp(4), dp(6));
+    heading.addView(Ui.eyebrow(this, "Migrate from YNAB · on this device", MainActivity.MUTED));
+    TextView t = new TextView(this);
+    t.setText(title);
+    t.setTextSize(28);
+    t.setTypeface(Ui.medium());
+    t.setLetterSpacing(-0.02f);
+    t.setTextColor(MainActivity.INK);
+    t.setPadding(0, dp(2), 0, 0);
+    if (android.os.Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
+    heading.addView(t);
+    page.addView(heading);
+  }
+
+  /** Starts an outlined card; following text/controls go inside it until {@link #endCard}. */
+  private LinearLayout card(String eyebrow, int fill, int eyebrowColor) {
+    LinearLayout c = new LinearLayout(this);
+    c.setOrientation(LinearLayout.VERTICAL);
+    c.setPadding(dp(18), dp(14), dp(18), dp(14));
+    if (fill == MainActivity.SURFACE) c.setBackground(Ui.card(this));
+    else c.setBackground(Ui.fill(this, fill, Ui.RADIUS_CARD));
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+    lp.setMargins(0, dp(6), 0, dp(6));
+    page.addView(c, lp);
+    if (eyebrow != null) c.addView(Ui.eyebrow(this, eyebrow, eyebrowColor));
+    content = c;
+    return c;
+  }
+
+  private LinearLayout card(String eyebrow) {
+    return card(eyebrow, MainActivity.SURFACE, MainActivity.MUTED);
+  }
+
+  private void endCard() {
+    content = page;
   }
 
   private void text(String value, int size, int color) {
@@ -103,20 +146,29 @@ public final class YnabImportActivity extends Activity {
     v.setText(value);
     v.setTextSize(size);
     v.setTextColor(color);
-    v.setPadding(0, dp(8), 0, dp(8));
+    v.setLineSpacing(0, 1.12f);
+    v.setPadding(content == page ? dp(4) : 0, dp(6), content == page ? dp(4) : 0, dp(6));
     content.addView(v);
   }
 
   private Button button(String label, Runnable action) {
+    return button(label, true, action);
+  }
+
+  private Button button(String label, boolean primary, Runnable action) {
     Button b = new Button(this);
     b.setText(label);
     b.setAllCaps(false);
-    b.setTextColor(Color.WHITE);
-    GradientDrawable bg = new GradientDrawable();
-    bg.setColor(MainActivity.ACCENT_FILL);
-    bg.setCornerRadius(dp(12));
-    b.setBackground(bg);
-    b.setMinHeight(dp(48));
+    b.setTextSize(15);
+    b.setTypeface(Ui.medium());
+    b.setTextColor(primary ? Color.WHITE : MainActivity.ACCENT);
+    b.setBackground(
+        Ui.pressable(
+            this,
+            primary ? MainActivity.ACCENT_FILL : MainActivity.ACCENT_SOFT,
+            Ui.RADIUS_CONTROL,
+            primary));
+    b.setMinHeight(dp(52));
     b.setStateListAnimator(null);
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
     lp.setMargins(0, dp(8), 0, dp(8));
@@ -128,11 +180,47 @@ public final class YnabImportActivity extends Activity {
     return b;
   }
 
+  /** Account name, its type and the full balance, stacked so long figures never clip. */
+  private void balance(String account, String kind, long cents) {
+    if (content.getChildCount() > 1) {
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
+      lp.setMargins(0, dp(4), 0, dp(4));
+      content.addView(Ui.hairline(this), lp);
+    }
+    LinearLayout row = new LinearLayout(this);
+    row.setOrientation(LinearLayout.VERTICAL);
+    row.setPadding(0, dp(6), 0, dp(6));
+    TextView name = new TextView(this);
+    name.setText(account);
+    name.setTextSize(16);
+    name.setTypeface(Ui.medium());
+    name.setTextColor(MainActivity.INK);
+    row.addView(name);
+    TextView type = new TextView(this);
+    type.setText(kind.equals("budget") ? "Budget account" : "Tracking · " + kind);
+    type.setTextSize(13);
+    type.setTextColor(MainActivity.MUTED);
+    row.addView(type);
+    TextView amount = new TextView(this);
+    amount.setText(Finance.decimal(cents));
+    amount.setTextSize(18);
+    amount.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+    amount.setFontFeatureSettings("tnum");
+    amount.setTextColor(cents < 0 ? MainActivity.RED : MainActivity.INK);
+    amount.setMaxLines(1);
+    amount.setAutoSizeTextTypeUniformWithConfiguration(
+        10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    row.addView(amount, new LinearLayout.LayoutParams(-1, -2));
+    content.addView(row);
+  }
+
   private Spinner choice(String label, String[] options) {
     TextView heading = new TextView(this);
     heading.setText(label);
     heading.setTextColor(MainActivity.INK);
-    heading.setPadding(0, dp(12), 0, dp(4));
+    heading.setTextSize(15);
+    heading.setTypeface(Ui.medium());
+    heading.setPadding(0, dp(12), 0, dp(2));
     content.addView(heading);
     Spinner s = new Spinner(this);
     s.setId(View.generateViewId());
@@ -151,6 +239,8 @@ public final class YnabImportActivity extends Activity {
     c.setText(label);
     c.setTextColor(MainActivity.INK);
     c.setMinHeight(dp(48));
+    c.setTextSize(15);
+    c.setButtonTintList(android.content.res.ColorStateList.valueOf(MainActivity.ACCENT));
     c.setChecked(selected);
     content.addView(c);
     return c;
@@ -163,10 +253,11 @@ public final class YnabImportActivity extends Activity {
         "Export your complete plan from YNAB on a computer. Choose its ZIP, or select both the"
             + " Register and Plan/Budget CSV or TSV files. Files are processed on this device; no"
             + " YNAB login or connection is used.",
-        15,
+        14,
         MainActivity.MUTED);
     button(
-        "Choose YNAB export",
+        source == null ? "Choose YNAB export" : "Choose a different export",
+        source == null,
         () -> {
           Intent intent =
               new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -177,18 +268,23 @@ public final class YnabImportActivity extends Activity {
         });
     if (source == null) return;
     if (source.register == null) {
+      card("Can’t continue", MainActivity.RED_SOFT, MainActivity.RED);
       text(
           "No register found. Select the complete ZIP or include the Register file.",
-          16,
+          15,
           MainActivity.RED);
+      endCard();
       return;
     }
+    card("Export found");
     text(
         (source.register.size() - 1)
             + " register rows · "
             + (source.plan == null ? "no plan file" : "plan file included"),
         16,
         MainActivity.INK);
+    endCard();
+    card("Format");
     dates =
         choice(
             "Dates in this export",
@@ -198,11 +294,13 @@ public final class YnabImportActivity extends Activity {
     assignments =
         check("Import monthly assigned amounts", source.plan != null && includeAssignments);
     assignments.setEnabled(source.plan != null);
+    endCard();
+    card("Account types");
     text(
         "Account types are not included in YNAB exports. Set tracking accounts below so their"
             + " balances stay out of your budget. Credit cards used for spending are budget"
             + " accounts. Do not add a separate holding for an account imported here.",
-        15,
+        14,
         MainActivity.MUTED);
     for (String account : source.accounts())
       types.put(
@@ -216,6 +314,7 @@ public final class YnabImportActivity extends Activity {
       int index = Arrays.asList(KINDS).indexOf(selectedKinds.get(e.getKey()));
       if (index >= 0) e.getValue().setSelection(index);
     }
+    endCard();
     button(
         "Review import",
         () -> {
@@ -260,7 +359,7 @@ public final class YnabImportActivity extends Activity {
 
   private void review(YnabImport.Preview p) {
     screen("Review YNAB import");
-    button("Change import options", this::configure);
+    card("What will be imported");
     text(
         p.entries.size()
             + " transactions · "
@@ -270,30 +369,34 @@ public final class YnabImportActivity extends Activity {
             + " categories · "
             + p.allocations.size()
             + " monthly assignments",
-        17,
+        16,
         MainActivity.INK);
-    text("Ending account balances", 20, MainActivity.INK);
+    endCard();
+    card("Ending account balances");
     for (Map.Entry<String, Long> e : p.balances.entrySet())
-      text(
-          e.getKey()
-              + "  ·  "
-              + p.accountKinds.get(e.getKey())
-              + "\n"
-              + Finance.decimal(e.getValue()),
-          16,
-          MainActivity.INK);
-    for (String warning : p.warnings) text(warning, 14, MainActivity.MUTED);
+      balance(e.getKey(), String.valueOf(p.accountKinds.get(e.getKey())), e.getValue());
+    endCard();
+    if (!p.warnings.isEmpty()) {
+      card("Good to know");
+      for (String warning : p.warnings) text(warning, 14, MainActivity.MUTED);
+      endCard();
+    }
     if (!p.errors.isEmpty()) {
-      text(p.errors.size() + " errors — nothing will be saved.", 18, MainActivity.RED);
+      card(
+          p.errors.size() + " errors — nothing will be saved",
+          MainActivity.RED_SOFT,
+          MainActivity.RED);
       for (String error : p.errors.subList(0, Math.min(20, p.errors.size())))
         text(error, 14, MainActivity.RED);
+      endCard();
+      button("Change import options", false, this::configure);
       return;
     }
     text(
         "This creates new accounts. Existing account names or monthly assignments are never"
             + " overwritten. Save a full backup from Files before migrating if you already have"
             + " data.",
-        15,
+        14,
         MainActivity.MUTED);
     CheckBox checked = check("I checked account types and ending balances", false);
     Button save =
@@ -328,7 +431,13 @@ public final class YnabImportActivity extends Activity {
                   .start();
             });
     save.setEnabled(false);
-    checked.setOnCheckedChangeListener((b, on) -> save.setEnabled(on));
+    save.setAlpha(0.5f);
+    checked.setOnCheckedChangeListener(
+        (b, on) -> {
+          save.setEnabled(on);
+          save.setAlpha(on ? 1f : 0.5f);
+        });
+    button("Change import options", false, this::configure);
   }
 
   private void error(Exception ex) {
