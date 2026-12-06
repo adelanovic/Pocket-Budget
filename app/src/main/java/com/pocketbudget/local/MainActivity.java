@@ -62,6 +62,9 @@ public final class MainActivity extends Activity {
   private int tab = 0;
   private YearMonth month = YearMonth.now();
   private String search = "";
+  private String accountFilter = "";
+  private String categoryFilter = "";
+  private boolean filterMonth;
   private boolean onlyUncategorized = false;
   private String importText = "";
 
@@ -73,6 +76,11 @@ public final class MainActivity extends Activity {
     if (state != null) {
       tab = state.getInt("tab");
       month = YearMonth.parse(state.getString("month", month.toString()));
+      search = state.getString("search", "");
+      accountFilter = state.getString("accountFilter", "");
+      categoryFilter = state.getString("categoryFilter", "");
+      filterMonth = state.getBoolean("filterMonth");
+      onlyUncategorized = state.getBoolean("onlyUncategorized");
     }
     // Release builds block screenshots/recents previews; debuggable builds allow emulator review.
     if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0)
@@ -85,6 +93,11 @@ public final class MainActivity extends Activity {
     super.onSaveInstanceState(out);
     out.putInt("tab", tab);
     out.putString("month", month.toString());
+    out.putString("search", search);
+    out.putString("accountFilter", accountFilter);
+    out.putString("categoryFilter", categoryFilter);
+    out.putBoolean("filterMonth", filterMonth);
+    out.putBoolean("onlyUncategorized", onlyUncategorized);
   }
 
   @Override
@@ -341,8 +354,7 @@ public final class MainActivity extends Activity {
 
   private Drawable pressable(int fill, int radius, boolean onDark) {
     GradientDrawable mask = bg(Color.BLACK, radius);
-    return new RippleDrawable(
-        ColorStateList.valueOf(Ui.ripple(onDark)), bg(fill, radius), mask);
+    return new RippleDrawable(ColorStateList.valueOf(Ui.ripple(onDark)), bg(fill, radius), mask);
   }
 
   private void clickable(View v, Runnable action) {
@@ -666,7 +678,8 @@ public final class MainActivity extends Activity {
     t.setCompoundDrawablePadding(dp(3));
     t.setMinHeight(dp(56));
     t.setPadding(0, dp(4), 0, dp(4));
-    RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(Ui.ripple(false)), null, null);
+    RippleDrawable ripple =
+        new RippleDrawable(ColorStateList.valueOf(Ui.ripple(false)), null, null);
     ripple.setRadius(dp(32));
     t.setBackground(ripple);
     t.setSelected(selected);
@@ -783,6 +796,9 @@ public final class MainActivity extends Activity {
           () -> {
             onlyUncategorized = true;
             search = "";
+            accountFilter = "";
+            categoryFilter = "";
+            filterMonth = false;
             tab = 2;
             render();
           });
@@ -881,7 +897,30 @@ public final class MainActivity extends Activity {
       long available = db.available(month.toString(), category);
       long assigned = db.assigned(month.toString(), category);
       long activity = db.activity(month.toString(), category);
-      LinearLayout r = item(list, () -> allocation(category));
+      LinearLayout r =
+          item(
+              list,
+              () ->
+                  new AlertDialog.Builder(this)
+                      .setTitle(category)
+                      .setItems(
+                          new String[] {
+                            "Set assigned amount", "View transactions", "Rename category"
+                          },
+                          (d, which) -> {
+                            if (which == 0) allocation(category);
+                            else if (which == 2) renameCategory(category);
+                            else {
+                              categoryFilter = category;
+                              accountFilter = "";
+                              search = "";
+                              onlyUncategorized = false;
+                              filterMonth = true;
+                              tab = 2;
+                              render();
+                            }
+                          })
+                      .show());
       LinearLayout col = column();
       LinearLayout top = row();
       top.setOrientation(LinearLayout.VERTICAL);
@@ -922,6 +961,54 @@ public final class MainActivity extends Activity {
   }
 
   private void activity() {
+    if (!db.names("categories").contains(categoryFilter)) categoryFilter = "";
+    if (!categoryFilter.isEmpty()) {
+      content.addView(
+          button(
+              "Category: " + categoryFilter + " · Clear",
+              -1,
+              TONAL,
+              () -> {
+                categoryFilter = "";
+                render();
+              }));
+    }
+    CheckBox monthOnly = new CheckBox(this);
+    monthOnly.setText("Filter by month");
+    monthOnly.setTextColor(INK);
+    monthOnly.setButtonTintList(ColorStateList.valueOf(ACCENT));
+    monthOnly.setMinHeight(dp(48));
+    monthOnly.setChecked(filterMonth);
+    monthOnly.setOnCheckedChangeListener(
+        (b, on) -> {
+          filterMonth = on;
+          render();
+        });
+    content.addView(monthOnly);
+    if (filterMonth) monthPicker();
+    if (!db.names("accounts").contains(accountFilter)) accountFilter = "";
+    List<String> accountChoices = new ArrayList<>();
+    accountChoices.add("All accounts");
+    accountChoices.addAll(db.names("accounts"));
+    Spinner accountSelect =
+        spinner(
+            content,
+            "Account filter",
+            accountChoices,
+            accountFilter.isEmpty() ? 0 : accountChoices.indexOf(accountFilter));
+    accountSelect.setOnItemSelectedListener(
+        new android.widget.AdapterView.OnItemSelectedListener() {
+          public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+
+          public void onItemSelected(
+              android.widget.AdapterView<?> parent, View v, int position, long id) {
+            String selected = position == 0 ? "" : accountChoices.get(position);
+            if (!selected.equals(accountFilter)) {
+              accountFilter = selected;
+              render();
+            }
+          }
+        });
     LinearLayout searchRow = row();
     EditText query = new EditText(this);
     query.setText(search);
@@ -970,9 +1057,30 @@ public final class MainActivity extends Activity {
         });
     weighted(filterRow, unc);
     content.addView(filterRow);
+    if (!search.isEmpty()
+        || !accountFilter.isEmpty()
+        || !categoryFilter.isEmpty()
+        || filterMonth
+        || onlyUncategorized)
+      content.addView(
+          button(
+              "Clear filters",
+              -1,
+              GHOST,
+              () -> {
+                search = "";
+                accountFilter = "";
+                categoryFilter = "";
+                filterMonth = false;
+                onlyUncategorized = false;
+                render();
+              }));
 
     List<Entry> filtered = new ArrayList<>();
     for (Entry e : db.entries()) {
+      if (!accountFilter.isEmpty() && !e.account.equals(accountFilter)) continue;
+      if (!categoryFilter.isEmpty() && !e.category.equals(categoryFilter)) continue;
+      if (filterMonth && !e.date.startsWith(month.toString())) continue;
       if (onlyUncategorized
           && (!e.category.isEmpty()
               || e.amount >= 0
@@ -985,6 +1093,7 @@ public final class MainActivity extends Activity {
     content.addView(
         text(
             (filtered.size() == 1 ? "1 transaction" : filtered.size() + " transactions")
+                + (accountFilter.isEmpty() ? "" : " in " + accountFilter)
                 + " · tap one to edit",
             13,
             MUTED),
@@ -994,7 +1103,16 @@ public final class MainActivity extends Activity {
       LinearLayout empty = item(group(content), null);
       weighted(
           empty,
-          text("Nothing here yet. Add a transaction or import a bank CSV from Files.", 14, MUTED));
+          text(
+              !search.isEmpty()
+                      || !accountFilter.isEmpty()
+                      || !categoryFilter.isEmpty()
+                      || filterMonth
+                      || onlyUncategorized
+                  ? "No transactions match these filters. Clear filters to see everything."
+                  : "Nothing here yet. Add a transaction or import a bank CSV from Files.",
+              14,
+              MUTED));
     }
     String lastDate = null;
     LinearLayout list = null;
@@ -1262,6 +1380,35 @@ public final class MainActivity extends Activity {
     return e;
   }
 
+  /** A date shown as YYYY-MM-DD that opens the system calendar instead of the keyboard. */
+  private EditText dateField(LinearLayout form, String value) {
+    EditText e = field(form, "Date", value, false);
+    e.setFocusable(false);
+    e.setCursorVisible(false);
+    e.setContentDescription("Date, " + value + ". Tap to choose a date.");
+    e.setOnClickListener(
+        v -> {
+          LocalDate current;
+          try {
+            current = LocalDate.parse(e.getText().toString());
+          } catch (RuntimeException ignored) {
+            current = LocalDate.now();
+          }
+          new DatePickerDialog(
+                  this,
+                  (picker, y, m, d) -> {
+                    String picked = LocalDate.of(y, m + 1, d).toString();
+                    e.setText(picked);
+                    e.setContentDescription("Date, " + picked + ". Tap to choose a date.");
+                  },
+                  current.getYear(),
+                  current.getMonthValue() - 1,
+                  current.getDayOfMonth())
+              .show();
+        });
+    return e;
+  }
+
   private Spinner spinner(LinearLayout form, String label, List<String> values, int selected) {
     TextView l = label(form, label);
     Spinner s = new Spinner(this);
@@ -1352,14 +1499,21 @@ public final class MainActivity extends Activity {
     new AlertDialog.Builder(this)
         .setTitle(account)
         .setItems(
-            new String[] {"View transactions", "Edit account type"},
+            new String[] {
+              "View transactions", "Rename account", "Edit account type", "Add transaction"
+            },
             (d, which) -> {
               if (which == 0) {
-                search = account;
+                search = "";
+                accountFilter = account;
+                categoryFilter = "";
+                filterMonth = false;
                 onlyUncategorized = false;
                 tab = 2;
                 render();
-              } else editAccountType(account);
+              } else if (which == 1) renameAccount(account);
+              else if (which == 2) editAccountType(account);
+              else editEntry(null, account);
             })
         .show();
   }
@@ -1404,6 +1558,28 @@ public final class MainActivity extends Activity {
         });
   }
 
+  private void renameAccount(String account) {
+    LinearLayout form = column();
+    EditText name = field(form, "Account name", account, false);
+    form.addView(
+        text("Transactions, transfers, balances and account settings are kept.", 14, MUTED));
+    dialog(
+        "Rename account",
+        form,
+        "Save",
+        () -> {
+          Set<String> savings = CashFlowActivity.savingsAccounts(this, db.names("accounts"));
+          String renamed = name.getText().toString().trim();
+          db.rename("accounts", account, renamed);
+          if (savings.remove(account)) {
+            savings.add(renamed);
+          }
+          CashFlowActivity.saveSavingsAccounts(this, savings);
+          if (accountFilter.equals(account)) accountFilter = renamed;
+          render();
+        });
+  }
+
   private void allocation(String category) {
     LinearLayout form = column();
     long assigned = db.assigned(month.toString(), category);
@@ -1432,7 +1608,29 @@ public final class MainActivity extends Activity {
         });
   }
 
+  private void renameCategory(String category) {
+    LinearLayout form = column();
+    EditText name = field(form, "Category name", category, false);
+    form.addView(
+        text("Past transactions and all monthly assigned amounts keep this category.", 14, MUTED));
+    dialog(
+        "Rename category",
+        form,
+        "Save",
+        () -> {
+          String renamed = name.getText().toString().trim();
+          db.rename("categories", category, renamed);
+          if (categoryFilter.equals(category)) categoryFilter = renamed;
+          render();
+        });
+  }
+
   private void editEntry(Entry original) {
+    editEntry(original, accountFilter);
+  }
+
+  /** {@code preferredAccount} preselects the account for a new transaction. */
+  private void editEntry(Entry original, String preferredAccount) {
     List<String> accounts = db.names("accounts");
     if (accounts.isEmpty()) {
       addAccount();
@@ -1450,8 +1648,13 @@ public final class MainActivity extends Activity {
             "money out",
             "money in");
     form.addView(amount);
-    EditText date = field(form, "Date (YYYY-MM-DD)", e.date, false);
-    Spinner account = spinner(form, "Account", accounts, accounts.indexOf(e.account));
+    EditText date = dateField(form, e.date);
+    Spinner account =
+        spinner(
+            form,
+            "Account",
+            accounts,
+            Math.max(0, accounts.indexOf(original == null ? preferredAccount : e.account)));
     List<String> categories = new ArrayList<>();
     categories.add("Unassigned / income");
     categories.addAll(db.names("categories"));
@@ -1489,7 +1692,7 @@ public final class MainActivity extends Activity {
     String[] options =
         e.transfer.isEmpty()
             ? new String[] {"Edit", "Toggle cleared", "Delete"}
-            : new String[] {"Toggle cleared", "Delete transfer pair"};
+            : new String[] {"Edit transfer", "Toggle cleared", "Delete transfer pair"};
     new AlertDialog.Builder(this)
         .setTitle(e.payee)
         .setItems(
@@ -1497,6 +1700,7 @@ public final class MainActivity extends Activity {
             (d, n) -> {
               String op = options[n];
               if (op.equals("Edit")) editEntry(e);
+              else if (op.equals("Edit transfer")) editTransfer(e);
               else if (op.equals("Toggle cleared"))
                 attempt(
                     () -> {
@@ -1534,7 +1738,7 @@ public final class MainActivity extends Activity {
     LinearLayout form = column();
     Spinner from = spinner(form, "From", accounts, 0), to = spinner(form, "To", accounts, 1);
     EditText amount = field(form, "Amount to transfer", "", true),
-        date = field(form, "Date (YYYY-MM-DD)", LocalDate.now().toString(), false);
+        date = dateField(form, LocalDate.now().toString());
     dialog(
         "Move between accounts",
         form,
@@ -1554,6 +1758,42 @@ public final class MainActivity extends Activity {
           b.payee = "Transfer from " + a.account;
           a.transfer = b.transfer = UUID.randomUUID().toString();
           db.importEntries(Arrays.asList(a, b), false);
+          render();
+        });
+  }
+
+  private void editTransfer(Entry selected) {
+    List<Entry> pair = new ArrayList<>();
+    for (Entry e : db.entries()) if (e.transfer.equals(selected.transfer)) pair.add(e);
+    if (pair.size() != 2) {
+      notice("This transfer no longer exists.");
+      return;
+    }
+    Entry outgoing = pair.get(0).amount < 0 ? pair.get(0) : pair.get(1);
+    Entry incoming = pair.get(0).amount > 0 ? pair.get(0) : pair.get(1);
+    List<String> accounts = db.names("accounts");
+    LinearLayout form = column();
+    Spinner from = spinner(form, "From", accounts, accounts.indexOf(outgoing.account));
+    Spinner to = spinner(form, "To", accounts, accounts.indexOf(incoming.account));
+    EditText amount = field(form, "Amount to transfer", Finance.decimal(incoming.amount), true);
+    EditText date = dateField(form, outgoing.date);
+    form.addView(
+        text(
+            "Both sides update together. Notes and cleared status are kept. Money sent to tracking"
+                + " accounts leaves your budget.",
+            14,
+            MUTED));
+    dialog(
+        "Edit transfer",
+        form,
+        "Save",
+        () -> {
+          db.editTransfer(
+              selected.transfer,
+              choice(from),
+              choice(to),
+              Finance.date(date.getText().toString(), "uuuu-MM-dd"),
+              Finance.cents(amount.getText().toString(), false));
           render();
         });
   }
@@ -1831,12 +2071,29 @@ public final class MainActivity extends Activity {
               + money(e.amount)
               + " · "
               + e.account
+              + " · "
+              + (e.category.isEmpty() ? "Unassigned / income" : e.category)
               + (preview.duplicates.contains(e.id) ? " · Possible duplicate" : ""));
       b.setChecked(!preview.duplicates.contains(e.id));
       b.setEnabled(!preview.existingIds.contains(e.id));
       form.addView(b);
       boxes.add(b);
     }
+    TextView importTotal = strong("", 16, INK);
+    form.addView(importTotal, 1);
+    Runnable updateTotal =
+        () -> {
+          long total = 0;
+          int selectedCount = 0;
+          for (int i = 0; i < boxes.size(); i++)
+            if (boxes.get(i).isChecked()) {
+              total = Math.addExact(total, preview.entries.get(i).amount);
+              selectedCount++;
+            }
+          importTotal.setText(selectedCount + " selected · Net change " + money(total));
+        };
+    for (CheckBox box : boxes) box.setOnCheckedChangeListener((b, on) -> updateTotal.run());
+    updateTotal.run();
     dialog(
         "Review import",
         form,
@@ -1850,6 +2107,9 @@ public final class MainActivity extends Activity {
           db.importEntries(selected, preview.master);
           tab = 2;
           search = "";
+          accountFilter = "";
+          categoryFilter = "";
+          filterMonth = false;
           onlyUncategorized = false;
           render();
           notice("Imported " + selected.size() + " transactions.");

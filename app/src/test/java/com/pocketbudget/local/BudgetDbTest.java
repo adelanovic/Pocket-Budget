@@ -148,6 +148,90 @@ public class BudgetDbTest {
   }
 
   @Test
+  public void renamePreservesHistoryAndRejectsCollisions() throws Exception {
+    db.accountSubtype("Checking", "checking");
+    db.addName("accounts", "Card");
+    Entry out = entry("2026-01-02", -5000, "");
+    out.transfer = "linked";
+    out.payee = "Transfer to Card";
+    out.memo = "Keep this";
+    Entry in = entry("2026-01-02", 5000, "");
+    in.account = "Card";
+    in.transfer = "linked";
+    in.payee = "Transfer from Checking";
+    db.importEntries(Arrays.asList(out, in), false);
+    db.rename("accounts", "Checking", " Daily bank ");
+    assertEquals("checking", db.accountSubtype("Daily bank"));
+    assertEquals("budget", db.accountKind("Daily bank"));
+    assertEquals(-5000, db.scalar("SELECT SUM(amount) FROM entries WHERE account=?", "Daily bank"));
+    assertEquals(
+        1, db.scalar("SELECT COUNT(*) FROM entries WHERE id=? AND memo=?", out.id, "Keep this"));
+    assertEquals(
+        1, db.scalar("SELECT COUNT(*) FROM entries WHERE payee=?", "Transfer from Daily bank"));
+    assertThrows(IllegalArgumentException.class, () -> db.rename("accounts", "Daily bank", "card"));
+    assertThrows(IllegalArgumentException.class, () -> db.addName("accounts", "CARD"));
+    db.rename("accounts", "Daily bank", "DAILY BANK");
+    BudgetDb.validateTransfers(db.entries());
+    String backup = db.backup();
+    db.restore(backup);
+    assertTrue(db.masterCsv().contains("DAILY BANK"));
+    assertFalse(db.names("accounts").contains("Checking"));
+  }
+
+  @Test
+  public void renameCategoryPreservesAllAssignments() {
+    Entry e = entry("2026-01-02", -2500, "Groceries");
+    db.save(e, false);
+    db.allocate("2026-01", "Groceries", 10000);
+    db.allocate("2026-02", "Groceries", 20000);
+    db.rename("categories", "Groceries", "Food");
+    assertEquals(-2500, db.activity("2026-01", "Food"));
+    assertEquals(10000, db.assigned("2026-01", "Food"));
+    assertEquals(20000, db.assigned("2026-02", "Food"));
+    assertEquals(e.id, db.entries().get(0).id);
+    assertThrows(IllegalArgumentException.class, () -> db.rename("categories", "Food", "Bills"));
+  }
+
+  @Test
+  public void importReusesNamesThatDifferOnlyByCase() {
+    assertTrue(db.names("categories").contains("Groceries"));
+    int categoryCount = db.names("categories").size();
+    Entry e = entry("2026-01-02", -2500, "groceries");
+    e.account = "CHECKING";
+    db.importEntries(List.of(e), true);
+    assertEquals(List.of("Checking"), db.names("accounts"));
+    assertEquals(categoryCount, db.names("categories").size());
+    assertEquals(-2500, db.activity("2026-01", "Groceries"));
+  }
+
+  @Test
+  public void transferEditsAreAtomicAndKeepIdsNotesAndClearing() {
+    db.addName("accounts", "Savings");
+    Entry out = entry("2026-01-01", -10000, ""), in = entry("2026-01-01", 10000, "");
+    out.transfer = in.transfer = "pair";
+    in.account = "Savings";
+    out.memo = "note";
+    out.cleared = true;
+    db.importEntries(Arrays.asList(out, in), false);
+    db.editTransfer("pair", "Checking", "Savings", "2026-02-01", 25000);
+    assertEquals(2, db.entries().size());
+    assertEquals(
+        1,
+        db.scalar(
+            "SELECT COUNT(*) FROM entries WHERE id=? AND amount=-25000 AND memo='note' AND"
+                + " cleared=1",
+            out.id));
+    assertThrows(
+        Exception.class, () -> db.editTransfer("pair", "Missing", "Savings", "2026-02-02", 40000));
+    assertEquals(
+        1,
+        db.scalar(
+            "SELECT COUNT(*) FROM entries WHERE id=? AND amount=-25000 AND date='2026-02-01'",
+            out.id));
+    BudgetDb.validateTransfers(db.entries());
+  }
+
+  @Test
   public void editingTransactionPreservesIdAndRecalculates() {
     Entry e = entry("2026-01-01", -1000, "");
     db.save(e, false);

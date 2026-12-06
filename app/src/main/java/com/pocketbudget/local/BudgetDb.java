@@ -68,12 +68,21 @@ public final class BudgetDb extends SQLiteOpenHelper {
     return names;
   }
 
+  private Map<String, String> canonicalNames(String table) {
+    Map<String, String> names = new HashMap<>();
+    for (String name : names(table)) names.put(name.toLowerCase(Locale.ROOT), name);
+    return names;
+  }
+
   public void addName(String table, String name) {
     if (!table.equals("accounts") && !table.equals("categories"))
       throw new IllegalArgumentException();
     name = name.trim();
     if (name.isEmpty() || name.length() > 100)
       throw new IllegalArgumentException("Enter a name up to 100 characters.");
+    for (String existing : names(table))
+      if (existing.equalsIgnoreCase(name))
+        throw new IllegalArgumentException("That name is already in use. Choose a different name.");
     addName(getWritableDatabase(), table, name);
   }
 
@@ -82,6 +91,47 @@ public final class BudgetDb extends SQLiteOpenHelper {
         getReadableDatabase().rawQuery("SELECT value FROM settings WHERE name='currency'", null)) {
       c.moveToFirst();
       return c.getString(0);
+    }
+  }
+
+  /** Rename without replacing transactions, assignments, IDs or transfer links. */
+  public void rename(String table, String oldName, String newName) {
+    if (!table.equals("accounts") && !table.equals("categories"))
+      throw new IllegalArgumentException();
+    newName = newName.trim();
+    if (newName.isEmpty() || newName.length() > 100)
+      throw new IllegalArgumentException("Enter a name up to 100 characters.");
+    if (!names(table).contains(oldName))
+      throw new IllegalArgumentException("That item no longer exists.");
+    if (oldName.equals(newName)) return;
+    for (String name : names(table))
+      if (!name.equals(oldName) && name.equalsIgnoreCase(newName))
+        throw new IllegalArgumentException("That name is already in use. Choose a different name.");
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      addName(sql, table, newName);
+      if (table.equals("accounts")) {
+        accountKind(newName, accountKind(oldName));
+        accountSubtype(newName, accountSubtype(oldName));
+        sql.execSQL(
+            "UPDATE entries SET account=? WHERE account=?", new Object[] {newName, oldName});
+        sql.execSQL(
+            "UPDATE entries SET payee=? WHERE transfer<>'' AND payee=?",
+            new Object[] {"Transfer to " + newName, "Transfer to " + oldName});
+        sql.execSQL(
+            "UPDATE entries SET payee=? WHERE transfer<>'' AND payee=?",
+            new Object[] {"Transfer from " + newName, "Transfer from " + oldName});
+      } else {
+        sql.execSQL(
+            "UPDATE entries SET category=? WHERE category=?", new Object[] {newName, oldName});
+        sql.execSQL(
+            "UPDATE allocations SET category=? WHERE category=?", new Object[] {newName, oldName});
+      }
+      sql.delete(table, "name=?", new String[] {oldName});
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
     }
   }
 
@@ -190,16 +240,28 @@ public final class BudgetDb extends SQLiteOpenHelper {
     SQLiteDatabase db = getWritableDatabase();
     db.beginTransaction();
     try {
-      Set<String> accounts = new HashSet<>(names("accounts")),
-          categories = new HashSet<>(names("categories"));
+      // Match names ignoring case so an older CSV reuses a renamed account or category.
+      Map<String, String> accounts = canonicalNames("accounts"),
+          categories = canonicalNames("categories");
       for (Entry e : entries) {
-        if (createNames && accounts.add(e.account)) {
-          addName(db, "accounts", e.account);
-          accountKind(e.account, e.accountKind);
-          accountSubtype(e.account, e.accountSubtype);
+        if (createNames) {
+          String account = accounts.get(e.account.toLowerCase(Locale.ROOT));
+          if (account != null) e.account = account;
+          else {
+            addName(db, "accounts", e.account);
+            accounts.put(e.account.toLowerCase(Locale.ROOT), e.account);
+            accountKind(e.account, e.accountKind);
+            accountSubtype(e.account, e.accountSubtype);
+          }
+          if (!e.category.isEmpty()) {
+            String category = categories.get(e.category.toLowerCase(Locale.ROOT));
+            if (category != null) e.category = category;
+            else {
+              addName(db, "categories", e.category);
+              categories.put(e.category.toLowerCase(Locale.ROOT), e.category);
+            }
+          }
         }
-        if (createNames && !e.category.isEmpty() && categories.add(e.category))
-          addName(db, "categories", e.category);
         put(db, e);
       }
       validateTransfers(entries());
@@ -215,6 +277,33 @@ public final class BudgetDb extends SQLiteOpenHelper {
             "entries",
             e.transfer.isEmpty() ? "id=?" : "transfer=?",
             new String[] {e.transfer.isEmpty() ? e.id : e.transfer});
+  }
+
+  public void editTransfer(String transferId, String from, String to, String date, long amount) {
+    if (transferId.isEmpty() || from.equals(to) || amount <= 0)
+      throw new IllegalArgumentException("Choose different accounts and a positive amount.");
+    Finance.date(date, "uuuu-MM-dd");
+    Finance.cents(Finance.decimal(amount), false);
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      List<Entry> pair = new ArrayList<>();
+      for (Entry e : entries()) if (e.transfer.equals(transferId)) pair.add(e);
+      if (pair.size() != 2) throw new IllegalArgumentException("This transfer no longer exists.");
+      for (Entry e : pair) {
+        boolean outgoing = e.amount < 0;
+        e.account = outgoing ? from : to;
+        e.amount = outgoing ? -amount : amount;
+        e.date = date;
+        e.payee = outgoing ? "Transfer to " + to : "Transfer from " + from;
+      }
+      sql.delete("entries", "transfer=?", new String[] {transferId});
+      for (Entry e : pair) put(sql, e);
+      validateTransfers(entries());
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
   }
 
   public void cleared(Entry e) {

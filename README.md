@@ -23,7 +23,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.5.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/pocket-budget-0.6.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -54,7 +54,17 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 3. Add transactions manually, or import your institution's CSV. For manual entries, type the amount without a sign and use the switch: **Negative · money out** (red) or **Positive · money in** (green). Editing keeps the original direction. Leave income unassigned. Categorized positive amounts act as refunds to that category. CSV imports still interpret signs using the selected column mapping.
 4. In **Budget**, tap a category to set its total assigned amount for the selected month. Unspent balances and overspending carry forward. Negative assignments return money to the unassigned pool.
 5. Use **Transfer** for movement between your accounts. Both entries are saved together and cancel in your total balance. Credit-card payments can be recorded this way. There is no separate YNAB-style credit-card payment envelope automation.
-6. Tap a transaction to edit, toggle its cleared status, or delete it. Transfers can be cleared individually or deleted as a pair; recreate a transfer to change its amount or accounts.
+6. Tap a transaction to edit, toggle its cleared status, or delete it. Choose **Edit transfer** to change a transfer's accounts, amount or date together while keeping its IDs, notes and cleared status. Transfers can be cleared individually or deleted as a pair.
+
+### Manage and find your records
+
+- Tap an account in **Overview** to **Rename account**, edit its type, view its transactions, or add a transaction with that account already selected. Renaming preserves balances, history, transfer links and savings selection. Names cannot duplicate another name ignoring letter case.
+- Tap a category in **Budget** to set its assigned amount, view that month's transactions, or rename it. Renaming keeps all historical transactions and monthly assignments.
+- **Activity** has an exact account filter, **Filter by month** with month arrows, search, and an uncategorized filter. These combine; **Clear filters** shows everything again. Account views exclude matching words in other accounts' notes and payees.
+- Tap any date field to pick the day from a calendar instead of typing it.
+- CSV review shows each row's category and a live **Net change** total for the selected rows. Possible duplicates remain unchecked by default.
+
+After renaming, update your saved master CSV so future imports use the current names. An older CSV containing new transaction IDs under an old name can recreate that old account. Names that differ only in letter case are matched to the existing account or category. Savings selections remain local device preferences rather than part of the backup.
 
 Account balances on Overview include transactions through today. Budget figures include transactions through the selected month's end. Ready to assign equals the total **budget-account** balance through month-end minus all category balances through that month. Tracking accounts imported from YNAB count toward net worth but not the budget. Future months' allocations are not deducted from earlier months. Unassigned spending reduces Ready to assign; categorized spending reduces its envelope. A negative envelope remains negative until covered.
 
@@ -159,4 +169,4 @@ Build reference: [Android Gradle Plugin 8.9 compatibility](https://developer.and
 
 ## Current scope
 
-This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, recurring transactions, split transactions, scheduled backups, saved institution profiles, biometric unlock, account/category renaming or removal, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.
+This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, recurring transactions, split transactions, scheduled backups, saved institution profiles, biometric unlock, account/category removal, deletion undo, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.
