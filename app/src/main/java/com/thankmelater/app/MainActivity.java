@@ -1554,6 +1554,7 @@ public final class MainActivity extends Activity {
     autoMaster.setMinHeight(dp(52));
     autoMaster.setPadding(dp(16), dp(8), dp(16), dp(8));
     autoMaster.setTextSize(15);
+    Ui.onOff(autoMaster);
     autoMaster.setChecked(getPreferences(0).getBoolean("auto_master", false));
     g.addView(autoMaster, new LinearLayout.LayoutParams(-1, -2));
     autoMaster.setOnCheckedChangeListener(
@@ -1605,12 +1606,7 @@ public final class MainActivity extends Activity {
     night.setPadding(dp(16), dp(8), dp(16), dp(8));
     night.setTextSize(16);
     night.setTypeface(medium());
-    night.setThumbTintList(
-        new ColorStateList(
-            new int[][] {{android.R.attr.state_checked}, {}}, new int[] {ACCENT, SURFACE}));
-    night.setTrackTintList(
-        new ColorStateList(
-            new int[][] {{android.R.attr.state_checked}, {}}, new int[] {ACCENT_SOFT, LINE}));
+    Ui.onOff(night);
     night.setChecked(AppAppearance.night(this));
     g.addView(night, new LinearLayout.LayoutParams(-1, -2));
     night.setOnCheckedChangeListener(
@@ -1625,8 +1621,7 @@ public final class MainActivity extends Activity {
     lock.setPadding(dp(16), dp(8), dp(16), dp(0));
     lock.setTextSize(16);
     lock.setTypeface(medium());
-    lock.setThumbTintList(night.getThumbTintList());
-    lock.setTrackTintList(night.getTrackTintList());
+    Ui.onOff(lock);
     lock.setChecked(AppLock.enabled(this));
     g.addView(lock, new LinearLayout.LayoutParams(-1, -2));
     TextView lockNote =

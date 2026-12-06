@@ -157,6 +157,34 @@ final class Ui {
     return track;
   }
 
+  /**
+   * High-contrast on/off switch for settings: a solid green track when on, a clearly visible grey
+   * track when off, and a white knob that stands out on both. Platform switches draw their track
+   * at low opacity, which nearly disappears on true black and on white.
+   */
+  static void onOff(android.widget.Switch s) {
+    Context c = s.getContext();
+    boolean night = AppAppearance.night(c);
+    GradientDrawable on = fill(c, MainActivity.GREEN, 16);
+    on.setSize(dp(c, 52), dp(c, 32));
+    GradientDrawable off = fill(c, night ? 0xff4a4a4a : 0xffb8b8b8, 16);
+    off.setSize(dp(c, 52), dp(c, 32));
+    StateListDrawable track = new StateListDrawable();
+    track.addState(new int[] {android.R.attr.state_checked}, on);
+    track.addState(new int[0], off);
+    GradientDrawable knob = new GradientDrawable();
+    knob.setShape(GradientDrawable.OVAL);
+    knob.setColor(Color.WHITE);
+    knob.setSize(dp(c, 32), dp(c, 32));
+    // A transparent ring insets the knob inside the track.
+    knob.setStroke(dp(c, 4), Color.TRANSPARENT);
+    s.setTrackDrawable(track);
+    s.setThumbDrawable(knob);
+    s.setTrackTintList(null);
+    s.setThumbTintList(null);
+    s.setSwitchMinWidth(dp(c, 52));
+  }
+
   static View hairline(Context c) {
     View v = new View(c);
     v.setBackgroundColor(MainActivity.LINE);
