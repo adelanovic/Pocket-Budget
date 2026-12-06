@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parent.parent
 ADB = Path(os.environ['LOCALAPPDATA']) / 'PocketBudgetTools/sdk/platform-tools/adb.exe'
 SERIAL = 'emulator-5582'
-PACKAGE = 'com.pocketbudget.local'
+PACKAGE = 'com.thankmelater.app'
 OUT = ROOT / 'artifacts/design'
 
 

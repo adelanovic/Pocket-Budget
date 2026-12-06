@@ -1,4 +1,4 @@
-# Pocket Budget
+# Thank Me Later
 
 A personal, native Android envelope-budgeting app. No YNAB account, subscription, bank connection, server, analytics, or internet permission. Transactions live in a private SQLite database on your phone. Built with Java and Android platform views; no runtime third-party libraries.
 
@@ -23,7 +23,9 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.10.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/thank-me-later-0.11.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+
+**Coming from Pocket Budget?** The app was renamed and has a new app ID (`com.thankmelater.app`), so it installs alongside the old one instead of replacing it. In Pocket Budget, choose **Files → Save full backup**. Then open Thank Me Later, choose **Restore a backup** and pick that file. Check your accounts, then uninstall Pocket Budget. Recurring rules and app lock are new, so there is nothing else to move.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -111,7 +113,7 @@ Use **Files → Import from YNAB**. Select the complete export ZIP, or select th
 
 Choose the export's date and decimal formats, then set each account's type: checking, savings, credit card, cash or other budget account, or a tracked loan, mortgage, investment or other asset. The export does not supply types, so each is first guessed from the account's name (for example "Visa" → credit card, "Roth IRA" → investment). Review transaction counts, ending balances, and warnings before importing. The importer preserves account names, category groups as `Group / Category`, memos, flags as notes, clearing status, starting balances, individual split lines, and paired transfers. Monthly Assigned/Budgeted amounts can be imported from the plan file. Tracking contributions retain their spending category on the budget side.
 
-This is a one-time migration into new accounts. Existing account names and conflicting monthly assignments block the import; errors roll back the entire migration. Export all accounts and full history so both sides of transfers are present. Unmatched transfers and split-summary rows block saving. Targets, credit-card payment envelopes, and YNAB's calculated Available/Activity columns are not migrated. Pocket Budget recalculates balances using its own simpler rules, so compare results before relying on them. Closed empty accounts cannot be reconstructed from transaction rows alone.
+This is a one-time migration into new accounts. Existing account names and conflicting monthly assignments block the import; errors roll back the entire migration. Export all accounts and full history so both sides of transfers are present. Unmatched transfers and split-summary rows block saving. Targets, credit-card payment envelopes, and YNAB's calculated Available/Activity columns are not migrated. Thank Me Later recalculates balances using its own simpler rules, so compare results before relying on them. Closed empty accounts cannot be reconstructed from transaction rows alone.
 
 Limits: 50,000 register rows, 8 MB per CSV/TSV, and 32 MB total expanded ZIP contents. UTF-8, UTF-16 with BOM, and Windows-1252 are supported. The importer is tested with synthetic exports; no personal YNAB export was supplied. Try `samples/ynab-register.csv` with `samples/ynab-plan.csv` in a fresh test budget; classify **Demo Fund** as investment tracking.
 

@@ -3,14 +3,14 @@ def signingFile = new File(System.getenv('POCKET_BUDGET_SIGNING_PROPERTIES') ?: 
 def signingProperties = new Properties()
 if (signingFile.exists()) signingFile.withInputStream { signingProperties.load(it) }
 android {
-    namespace 'com.pocketbudget.local'
+    namespace 'com.thankmelater.app'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.pocketbudget.local'
+        applicationId 'com.thankmelater.app'
         minSdk 26
         targetSdk 35
-        versionCode 10
-        versionName '0.10.0'
+        versionCode 11
+        versionName '0.11.0'
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

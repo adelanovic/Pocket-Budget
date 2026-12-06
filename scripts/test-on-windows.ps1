@@ -63,9 +63,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Could not copy sample $($sample.Name)." }
     }
     & $adb -s $serial shell input keyevent 82
-    & $adb -s $serial shell am start -W -n com.pocketbudget.local/.MainActivity
+    & $adb -s $serial shell am start -W -n com.thankmelater.app/.MainActivity
     if ($LASTEXITCODE -ne 0) { throw 'The app could not be opened.' }
-    Write-Host 'Pocket Budget is ready in the Android emulator.'
+    Write-Host 'Thank Me Later is ready in the Android emulator.'
     Write-Host 'Sample CSVs: Files > Choose CSV > Downloads > PocketBudgetSamples.'
     Write-Host 'Your test data stays in this virtual phone between launches. Close its window when done.'
 } finally { Pop-Location }
