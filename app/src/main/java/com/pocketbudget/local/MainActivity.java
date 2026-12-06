@@ -127,7 +127,9 @@ public final class MainActivity extends Activity {
         COIN = 14,
         SHIELD = 15,
         ALERT = 16,
-        CHART = 17;
+        CHART = 17,
+        UP = 18,
+        DOWN = 19;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final int size;
@@ -190,6 +192,12 @@ public final class MainActivity extends Activity {
           break;
         case RIGHT:
           line(9, 5, 16, 12, 9, 19);
+          break;
+        case UP:
+          line(5, 15, 12, 8, 19, 15);
+          break;
+        case DOWN:
+          line(5, 9, 12, 16, 19, 9);
           break;
         case SEARCH:
           path.addCircle(10.5f, 10.5f, 6.5f, cw);
@@ -825,9 +833,6 @@ public final class MainActivity extends Activity {
     section("Accounts", "Add account", this::addAccount);
     LinearLayout list = group(content);
     List<String> accounts = db.names("accounts");
-    accounts.sort(
-        java.util.Comparator.comparing((String a) -> AccountTypes.IDS.indexOf(db.accountSubtype(a)))
-            .thenComparing(String.CASE_INSENSITIVE_ORDER));
     if (accounts.isEmpty()) {
       LinearLayout empty = item(list, null);
       LinearLayout col = column();
@@ -866,6 +871,91 @@ public final class MainActivity extends Activity {
       weighted(r, accountLabel);
       r.addView(chevron(MUTED));
     }
+    if (accounts.size() > 1)
+      content.addView(button("Reorder accounts", -1, GHOST, this::reorderAccounts));
+  }
+
+  /** Up/down controls for accounts within a type, and for whole types. */
+  private void reorderAccounts() {
+    Map<String, List<String>> byType = new LinkedHashMap<>();
+    for (String account : db.names("accounts"))
+      byType.computeIfAbsent(db.accountSubtype(account), k -> new ArrayList<>()).add(account);
+    List<String> types = new ArrayList<>(byType.keySet());
+    LinearLayout form = column();
+    Runnable[] draw = new Runnable[1];
+    draw[0] =
+        () -> {
+          form.removeAllViews();
+          form.addView(
+              text(
+                  "Accounts stay grouped by type. Move a type to change where its group appears.",
+                  14,
+                  MUTED));
+          for (int t = 0; t < types.size(); t++) {
+            int ti = t;
+            String label = AccountTypes.label(types.get(t));
+            LinearLayout header = row();
+            header.setMinimumHeight(dp(48));
+            weighted(header, eyebrow(label, MUTED));
+            if (types.size() > 1) {
+              header.addView(
+                  arrow(Glyph.UP, "Move " + label + " group up", ti > 0, () -> {
+                    Collections.swap(types, ti, ti - 1);
+                    draw[0].run();
+                  }));
+              header.addView(
+                  arrow(Glyph.DOWN, "Move " + label + " group down", ti < types.size() - 1,
+                      () -> {
+                        Collections.swap(types, ti, ti + 1);
+                        draw[0].run();
+                      }));
+            }
+            form.addView(header, margins(-1, -2, 12, 0));
+            List<String> group = byType.get(types.get(t));
+            for (int a = 0; a < group.size(); a++) {
+              int ai = a;
+              String account = group.get(a);
+              LinearLayout r = row();
+              r.setMinimumHeight(dp(48));
+              weighted(r, single(strong(account, 16, INK)));
+              if (group.size() > 1) {
+                r.addView(
+                    arrow(Glyph.UP, "Move " + account + " up", ai > 0, () -> {
+                      Collections.swap(group, ai, ai - 1);
+                      draw[0].run();
+                    }));
+                r.addView(
+                    arrow(Glyph.DOWN, "Move " + account + " down", ai < group.size() - 1, () -> {
+                      Collections.swap(group, ai, ai + 1);
+                      draw[0].run();
+                    }));
+              }
+              form.addView(r);
+            }
+          }
+        };
+    draw[0].run();
+    dialog(
+        "Reorder accounts",
+        form,
+        "Save",
+        () -> {
+          List<String> order = new ArrayList<>();
+          for (String type : types) order.addAll(byType.get(type));
+          db.reorderAccounts(order);
+          render();
+        });
+  }
+
+  private ImageButton arrow(int glyph, String description, boolean enabled, Runnable action) {
+    ImageButton b = iconButton(glyph, description, false, action);
+    b.setEnabled(enabled);
+    b.setAlpha(enabled ? 1f : 0.25f);
+    b.setImportantForAccessibility(
+        enabled ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    b.setMinimumWidth(dp(48));
+    b.setMinimumHeight(dp(48));
+    return b;
   }
 
   private void budget() {

@@ -23,7 +23,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.6.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/pocket-budget-0.7.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -59,6 +59,7 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 ### Manage and find your records
 
 - Tap an account in **Overview** to **Rename account**, edit its type, view its transactions, or add a transaction with that account already selected. Renaming preserves balances, history, transfer links and savings selection. Names cannot duplicate another name ignoring letter case.
+- Tap **Reorder accounts** below the account list in **Overview** to move accounts up or down. Accounts stay grouped by type, and you can move whole type groups too. The order also applies to account pickers and is saved in JSON backups.
 - Tap a category in **Budget** to set its assigned amount, view that month's transactions, or rename it. Renaming keeps all historical transactions and monthly assignments.
 - **Activity** has an exact account filter, **Filter by month** with month arrows, search, and an uncategorized filter. These combine; **Clear filters** shows everything again. Account views exclude matching words in other accounts' notes and payees.
 - Tap any date field to pick the day from a calendar instead of typing it.

@@ -193,6 +193,50 @@ public class BudgetDbTest {
   }
 
   @Test
+  public void accountOrderIsCustomGroupedByTypeAndSurvivesRenameAndBackup() throws Exception {
+    db.addName("accounts", "Amex");
+    db.accountSubtype("Amex", "credit_card");
+    db.addName("accounts", "Savings");
+    db.addName("accounts", "Visa");
+    db.accountSubtype("Visa", "credit_card");
+    // Same-type accounts stay together even though Savings was created between them.
+    assertEquals(List.of("Checking", "Savings", "Amex", "Visa"), db.names("accounts"));
+    db.reorderAccounts(List.of("Visa", "Amex", "Savings", "Checking"));
+    assertEquals(List.of("Visa", "Amex", "Savings", "Checking"), db.names("accounts"));
+    db.rename("accounts", "Amex", "Gold card");
+    assertEquals(List.of("Visa", "Gold card", "Savings", "Checking"), db.names("accounts"));
+    db.addName("accounts", "Wallet");
+    assertEquals("Wallet", db.names("accounts").get(4));
+    String backup = db.backup();
+    db.reorderAccounts(List.of("Wallet", "Checking", "Savings", "Gold card", "Visa"));
+    db.restore(backup);
+    assertEquals(
+        List.of("Visa", "Gold card", "Savings", "Checking", "Wallet"), db.names("accounts"));
+    assertThrows(
+        IllegalArgumentException.class, () -> db.reorderAccounts(List.of("Visa", "Visa")));
+  }
+
+  @Test
+  public void upgradeKeepsThePreviousTypeThenNameOrder() {
+    db.close();
+    android.app.Application app = RuntimeEnvironment.getApplication();
+    app.deleteDatabase("pocket-budget.db");
+    try (android.database.sqlite.SQLiteDatabase old =
+        app.openOrCreateDatabase("pocket-budget.db", 0, null)) {
+      old.execSQL(
+          "CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL DEFAULT"
+              + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified')");
+      old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Visa','credit_card')");
+      old.execSQL("INSERT INTO accounts(name,subtype) VALUES('bank','checking')");
+      old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Amex','credit_card')");
+      old.execSQL("INSERT INTO accounts(name,subtype) VALUES('Brokerage','checking')");
+      old.setVersion(4);
+    }
+    db = new BudgetDb(app);
+    assertEquals(List.of("bank", "Brokerage", "Amex", "Visa"), db.names("accounts"));
+  }
+
+  @Test
   public void importReusesNamesThatDifferOnlyByCase() {
     assertTrue(db.names("categories").contains("Groceries"));
     int categoryCount = db.names("categories").size();

@@ -10,7 +10,7 @@ import org.json.*;
 
 public final class BudgetDb extends SQLiteOpenHelper {
   public BudgetDb(Context context) {
-    super(context, "pocket-budget.db", null, 4);
+    super(context, "pocket-budget.db", null, 5);
   }
 
   @Override
@@ -22,7 +22,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
   public void onCreate(SQLiteDatabase db) {
     db.execSQL(
         "CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL DEFAULT"
-            + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified')");
+            + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified',position INTEGER NOT NULL DEFAULT"
+            + " 0)");
     db.execSQL("CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL)");
     db.execSQL(
         "CREATE TABLE entries(id TEXT PRIMARY KEY NOT NULL,date TEXT NOT NULL,account TEXT NOT NULL"
@@ -48,11 +49,34 @@ public final class BudgetDb extends SQLiteOpenHelper {
       db.execSQL("ALTER TABLE accounts ADD COLUMN kind TEXT NOT NULL DEFAULT 'budget'");
     if (oldVersion < 4)
       db.execSQL("ALTER TABLE accounts ADD COLUMN subtype TEXT NOT NULL DEFAULT 'unspecified'");
+    if (oldVersion < 5) {
+      db.execSQL("ALTER TABLE accounts ADD COLUMN position INTEGER NOT NULL DEFAULT 0");
+      defaultAccountOrder(db);
+    }
+  }
+
+  /** Orders accounts by type, then name: the order used before custom ordering existed. */
+  private static void defaultAccountOrder(SQLiteDatabase db) {
+    List<String[]> accounts = new ArrayList<>();
+    try (Cursor c = db.rawQuery("SELECT name,subtype FROM accounts", null)) {
+      while (c.moveToNext()) accounts.add(new String[] {c.getString(0), c.getString(1)});
+    }
+    accounts.sort(
+        Comparator.comparing((String[] a) -> AccountTypes.IDS.indexOf(a[1]))
+            .thenComparing(a -> a[0], String.CASE_INSENSITIVE_ORDER));
+    for (int i = 0; i < accounts.size(); i++)
+      db.execSQL(
+          "UPDATE accounts SET position=? WHERE name=?", new Object[] {i, accounts.get(i)[0]});
   }
 
   private static void addName(SQLiteDatabase db, String table, String name) {
     ContentValues v = new ContentValues();
     v.put("name", name);
+    if (table.equals("accounts"))
+      try (Cursor c = db.rawQuery("SELECT COALESCE(MAX(position),-1)+1 FROM accounts", null)) {
+        c.moveToFirst();
+        v.put("position", c.getLong(0));
+      }
     db.insertOrThrow(table, null, v);
   }
 
@@ -60,6 +84,20 @@ public final class BudgetDb extends SQLiteOpenHelper {
     if (!table.equals("accounts") && !table.equals("categories"))
       throw new IllegalArgumentException();
     List<String> names = new ArrayList<>();
+    if (table.equals("accounts")) {
+      // Custom order, kept together by type; types appear in the order of their first account.
+      Map<String, List<String>> groups = new LinkedHashMap<>();
+      try (Cursor c =
+          getReadableDatabase()
+              .rawQuery(
+                  "SELECT name,subtype FROM accounts ORDER BY position,name COLLATE NOCASE",
+                  null)) {
+        while (c.moveToNext())
+          groups.computeIfAbsent(c.getString(1), k -> new ArrayList<>()).add(c.getString(0));
+      }
+      for (List<String> group : groups.values()) names.addAll(group);
+      return names;
+    }
     try (Cursor c =
         getReadableDatabase()
             .rawQuery("SELECT name FROM " + table + " ORDER BY name COLLATE NOCASE", null)) {
@@ -112,6 +150,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
     try {
       addName(sql, table, newName);
       if (table.equals("accounts")) {
+        sql.execSQL(
+            "UPDATE accounts SET position=(SELECT position FROM accounts WHERE name=?) WHERE"
+                + " name=?",
+            new Object[] {oldName, newName});
         accountKind(newName, accountKind(oldName));
         accountSubtype(newName, accountSubtype(oldName));
         sql.execSQL(
@@ -129,6 +171,22 @@ public final class BudgetDb extends SQLiteOpenHelper {
             "UPDATE allocations SET category=? WHERE category=?", new Object[] {newName, oldName});
       }
       sql.delete(table, "name=?", new String[] {oldName});
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
+  }
+
+  /** Saves a new account order. {@code order} must list every account exactly once. */
+  public void reorderAccounts(List<String> order) {
+    if (order.size() != new HashSet<>(order).size()
+        || !new HashSet<>(order).equals(new HashSet<>(names("accounts"))))
+      throw new IllegalArgumentException("Accounts changed. Try reordering again.");
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      for (int i = 0; i < order.size(); i++)
+        sql.execSQL("UPDATE accounts SET position=? WHERE name=?", new Object[] {i, order.get(i)});
       sql.setTransactionSuccessful();
     } finally {
       sql.endTransaction();
@@ -400,7 +458,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
   public String backup() throws JSONException {
     JSONObject root = new JSONObject();
     root.put("format", "pocket-budget");
-    root.put("version", 4);
+    root.put("version", 5);
     root.put("currency", currency());
     root.put("accounts", new JSONArray(names("accounts")));
     JSONObject accountKinds = new JSONObject();
@@ -445,7 +503,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject(json);
     if (!root.getString("format").equals("pocket-budget")
         || root.getInt("version") < 1
-        || root.getInt("version") > 4)
+        || root.getInt("version") > 5)
       throw new IllegalArgumentException("Unsupported backup format.");
     SQLiteDatabase db = getWritableDatabase();
     db.beginTransaction();
@@ -497,6 +555,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
         allocate(month, category, amount);
       }
       if (root.getInt("version") >= 2) new WealthStore(this).readBackup(root);
+      // Version 5 backups list accounts in the saved order; older ones were alphabetical.
+      if (root.getInt("version") < 5) defaultAccountOrder(db);
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
