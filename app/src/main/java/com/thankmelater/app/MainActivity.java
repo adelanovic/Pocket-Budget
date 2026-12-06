@@ -1058,7 +1058,7 @@ public final class MainActivity extends Activity {
       if (!accountType.equals("budget"))
         accountLabel.addView(text(accountType + " · tracking", 12, MUTED));
       accountLabel.addView(
-          figure(money(balance), 18, balance < 0 ? RED : INK),
+          figure(money(balance), 18, balance < 0 ? RED : balance > 0 ? GREEN : INK),
           new LinearLayout.LayoutParams(-1, -2));
       weighted(r, accountLabel);
       r.addView(chevron(MUTED));
