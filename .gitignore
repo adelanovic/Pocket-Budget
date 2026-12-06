@@ -14,3 +14,4 @@ signing.properties
 *.iml
 dist/
 artifacts/
+__pycache__/
