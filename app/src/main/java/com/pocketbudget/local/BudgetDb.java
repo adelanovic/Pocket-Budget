@@ -106,6 +106,14 @@ public final class BudgetDb extends SQLiteOpenHelper {
     return names;
   }
 
+  /** Trims a name and rejects blank or overlong names, matching what restore accepts. */
+  public static String cleanName(String name) {
+    name = name == null ? "" : name.trim();
+    if (name.isEmpty() || name.length() > 100)
+      throw new IllegalArgumentException("Account and category names must be 1 to 100 characters.");
+    return name;
+  }
+
   private Map<String, String> canonicalNames(String table) {
     Map<String, String> names = new HashMap<>();
     for (String name : names(table)) names.put(name.toLowerCase(Locale.ROOT), name);
@@ -303,6 +311,9 @@ public final class BudgetDb extends SQLiteOpenHelper {
           categories = canonicalNames("categories");
       for (Entry e : entries) {
         if (createNames) {
+          e.account = cleanName(e.account);
+          e.category = e.category == null ? "" : e.category.trim();
+          if (!e.category.isEmpty()) e.category = cleanName(e.category);
           String account = accounts.get(e.account.toLowerCase(Locale.ROOT));
           if (account != null) e.account = account;
           else {
@@ -377,6 +388,71 @@ public final class BudgetDb extends SQLiteOpenHelper {
     v.put("amount", amount);
     getWritableDatabase()
         .insertWithOnConflict("allocations", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+  }
+
+  /** Moves assigned money from one category to another in a single step. */
+  public void moveMoney(String month, String from, String to, long amount) {
+    if (from.equals(to) || amount <= 0)
+      throw new IllegalArgumentException("Choose two different categories and a positive amount.");
+    Finance.cents(Finance.decimal(amount), false);
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      allocate(month, from, Math.subtractExact(assigned(month, from), amount));
+      allocate(month, to, Math.addExact(assigned(month, to), amount));
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
+  }
+
+  /** Lower-cased payee to the category it was most recently given. */
+  public Map<String, String> payeeCategories() {
+    Map<String, String> result = new HashMap<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT payee,category FROM entries WHERE transfer='' AND category<>''"
+                    + " AND category IS NOT NULL ORDER BY date,rowid",
+                null)) {
+      while (c.moveToNext())
+        result.put(c.getString(0).trim().toLowerCase(Locale.ROOT), c.getString(1));
+    }
+    return result;
+  }
+
+  /** Distinct payees, most recently used first, excluding transfers. */
+  public List<String> payees() {
+    List<String> result = new ArrayList<>();
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery(
+                "SELECT payee FROM entries WHERE transfer='' GROUP BY payee COLLATE NOCASE"
+                    + " ORDER BY MAX(date) DESC LIMIT 500",
+                null)) {
+      while (c.moveToNext()) result.add(c.getString(0));
+    }
+    return result;
+  }
+
+  /** Reconciliation balances include transactions through {@code today}, not future-dated ones. */
+  public long clearedBalance(String account, String today) {
+    return scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM entries WHERE account=? AND cleared=1 AND date<=?",
+        account,
+        today);
+  }
+
+  public long balance(String account, String today) {
+    return scalar(
+        "SELECT COALESCE(SUM(amount),0) FROM entries WHERE account=? AND date<=?", account, today);
+  }
+
+  public void clearAll(String account, String today) {
+    getWritableDatabase()
+        .execSQL(
+            "UPDATE entries SET cleared=1 WHERE account=? AND cleared=0 AND date<=?",
+            new Object[] {account, today});
   }
 
   public long scalar(String sql, String... args) {

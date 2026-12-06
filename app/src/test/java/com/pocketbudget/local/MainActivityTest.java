@@ -64,7 +64,7 @@ public class MainActivityTest {
       click(a.getWindow().getDecorView(), "Overview");
       click(a.getWindow().getDecorView(), "Card");
       AlertDialog menu = ShadowAlertDialog.getLatestAlertDialog();
-      menu.getListView().performItemClick(null, 1, 1);
+      menu.getListView().performItemClick(null, 3, 3);
       Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
       AlertDialog rename = ShadowAlertDialog.getLatestAlertDialog();
       TextView input = find(rename.getWindow().getDecorView(), "Card");

@@ -23,7 +23,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-The locally built, signed APK is `dist/pocket-budget-0.7.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
+The locally built, signed APK is `dist/pocket-budget-0.8.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -60,7 +60,10 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 
 - Tap an account in **Overview** to **Rename account**, edit its type, view its transactions, or add a transaction with that account already selected. Renaming preserves balances, history, transfer links and savings selection. Names cannot duplicate another name ignoring letter case.
 - Tap **Reorder accounts** below the account list in **Overview** to move accounts up or down. Accounts stay grouped by type, and you can move whole type groups too. The order also applies to account pickers and is saved in JSON backups.
-- Tap a category in **Budget** to set its assigned amount, view that month's transactions, or rename it. Renaming keeps all historical transactions and monthly assignments.
+- Tap a category in **Budget** to set its assigned amount, **move money** to another category, view that month's transactions, or rename it. An overspent category also offers **Cover overspending**, which takes the shortfall from the category you choose. Renaming keeps all historical transactions and monthly assignments.
+- Tap an account and choose **Reconcile with bank balance**. Enter the balance your bank shows. If it matches the cleared balance you're done; if it matches once uncleared transactions are included, they are marked cleared; otherwise you can look further or add a dated, cleared **Reconciliation adjustment**. Future-dated transactions are left out.
+- When you type a payee, earlier payees are suggested and a new transaction takes the category that payee last had.
+- Back returns to Overview before it leaves the app. Lists keep your place after an edit.
 - **Activity** has an exact account filter, **Filter by month** with month arrows, search, and an uncategorized filter. These combine; **Clear filters** shows everything again. Account views exclude matching words in other accounts' notes and payees.
 - Tap any date field to pick the day from a calendar instead of typing it.
 - CSV review shows each row's category and a live **Net change** total for the selected rows. Possible duplicates remain unchecked by default.
@@ -119,9 +122,10 @@ For each institution export, choose the target account, optional category, date 
 - Reverse signed amounts for statements that represent purchases as positive values.
 - Select decimal comma for numbers such as `1.234,56`.
 - Choose US month/day or day/month explicitly; ambiguous dates are never guessed.
-- Unmap headers that were guessed incorrectly. Column mappings are selected for each import in this version.
+- Unmap headers that were guessed incorrectly. Your choices are remembered for each file layout (the exact header row), so the next export from the same bank opens pre-filled.
+- With **Unassigned / income** selected, outflows from payees you've categorized before get that payee's usual category. Check them in the review.
 
-Review precedes saving. Invalid rows block the entire import, with row numbers identifying what to fix. Existing transactions with the same account, date, normalized payee, and amount flag possible duplicates. They start unchecked; you can include a genuine repeated purchase. Matching counts preserve extra identical purchases in the new file. Duplicate checking is heuristic when the institution supplies no stable identifier.
+Review precedes saving. If some rows can't be read, you can go **Back to mapping** with your choices intact or **skip** those rows and review the rest. Trailing empty columns are ignored. A debit column that writes every withdrawal as a negative number is accepted; a single negative debit among positive ones is treated as an error, since it may be a refund. If the first row looks like a transaction rather than column names, it is listed first and unticked. UTF-16 files are decoded too. Existing transactions with the same account, date, normalized payee, and amount flag possible duplicates. They start unchecked; you can include a genuine repeated purchase. Matching counts preserve extra identical purchases in the new file. Duplicate checking is heuristic when the institution supplies no stable identifier.
 
 The `samples/` directory contains synthetic examples. Bank CSV formats with preambles, running-balance-only rows, custom debit/credit codes, nonstandard date strings, or other encodings need preprocessing. No real institution statement was supplied for testing.
 
@@ -137,9 +141,11 @@ It includes opening balances, both sides of transfers, and account types for rec
 
 Importing a master CSV recreates referenced accounts and categories and skips existing IDs. It does not overwrite edited transactions with matching IDs. Both sides of a new transfer must be selected. Empty accounts and budget allocations are not representable in this transaction CSV: use a full backup for those.
 
-**Update saved master CSV** overwrites the previously chosen file on request, if the document provider permits persistent write access. The app does not continuously synchronize with that file. Save a new master CSV if the file was moved or access was revoked. Keep dated backups separately so an accidental change is recoverable.
+**Update saved master CSV** overwrites the previously chosen file on request, if the document provider permits persistent write access. Turn on **Update it automatically when you leave the app** to refresh that file whenever the ledger has changed. Save a new master CSV if the file was moved or access was revoked. Keep dated backups separately so an accidental change is recoverable.
 
 ## Full backups and privacy
+
+**Automatic snapshots** are full backups kept in the app's private storage: one each day you open the app (the last 14 days) and one before every import or restore (the last 10). **Files → Undo with a snapshot** puts everything back the way it was; your current data is saved as a new snapshot first. Snapshots disappear if the app is uninstalled or the phone is lost, so Overview reminds you when no full backup has been saved off the phone in 30 days.
 
 **Save full backup** exports versioned JSON with all accounts and types, categories, allocations, transactions, currency, holdings, and valuation history. **Restore a backup** explicitly confirms replacement and performs it in one database transaction. Validation failures preserve the previous budget. Full backups have the same 5 MB input limit.
 
@@ -170,4 +176,4 @@ Build reference: [Android Gradle Plugin 8.9 compatibility](https://developer.and
 
 ## Current scope
 
-This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, recurring transactions, split transactions, scheduled backups, saved institution profiles, biometric unlock, account/category removal, deletion undo, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.
+This is a personal first version, independent of YNAB. It does not include automatic bank sync, multiple currencies, recurring transactions, split transactions, category goals or groups, biometric unlock, account/category removal or archiving, or YNAB's specialized credit-card workflow. Data exists only on the device and in exports you explicitly save.

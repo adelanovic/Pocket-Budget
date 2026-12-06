@@ -409,6 +409,11 @@ public final class YnabImportActivity extends Activity {
               new Thread(
                       () -> {
                         try (BudgetDb db = new BudgetDb(getApplicationContext())) {
+                          try {
+                            Snapshots.take(getApplicationContext(), db, "before-import");
+                          } catch (Exception ignored) {
+                            // The import still runs; a snapshot is a convenience.
+                          }
                           YnabImport.commit(db, p);
                           runOnUiThread(
                               () -> {

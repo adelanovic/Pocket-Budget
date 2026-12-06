@@ -101,8 +101,12 @@ public final class WealthStore {
   }
 
   public void record(Item item, Valuation value) {
+    record(item, value, false);
+  }
+
+  private void record(Item item, Valuation value, boolean restoring) {
     Finance.date(value.date, "uuuu-MM-dd");
-    if (LocalDate.parse(value.date).isAfter(LocalDate.now()))
+    if (!restoring && LocalDate.parse(value.date).isAfter(LocalDate.now()))
       throw new IllegalArgumentException("Use today or an earlier valuation date.");
     Finance.cents(Finance.decimal(value.value), false);
     Finance.cents(Finance.decimal(value.debt), false);
@@ -274,7 +278,8 @@ public final class WealthStore {
         throw new IllegalArgumentException("Invalid holding reference or duplicate valuation.");
       record(
           item,
-          new Valuation(date, integer(row, "value"), integer(row, "debt"), row.getString("note")));
+          new Valuation(date, integer(row, "value"), integer(row, "debt"), row.getString("note")),
+          true);
     }
     for (Item item : known.values())
       if (history(item).isEmpty())

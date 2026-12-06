@@ -62,11 +62,14 @@ public final class MainActivity extends Activity {
   private int tab = 0;
   private YearMonth month = YearMonth.now();
   private String search = "";
+  private String searchDraft = null;
   private String accountFilter = "";
   private String categoryFilter = "";
   private boolean filterMonth;
   private boolean onlyUncategorized = false;
   private String importText = "";
+  private ScrollView scroll;
+  private int renderedTab = -1;
 
   @Override
   public void onCreate(Bundle state) {
@@ -98,6 +101,50 @@ public final class MainActivity extends Activity {
     out.putString("categoryFilter", categoryFilter);
     out.putBoolean("filterMonth", filterMonth);
     out.putBoolean("onlyUncategorized", onlyUncategorized);
+  }
+
+  @Override
+  public void onBackPressed() {
+    // Back returns to Overview first, then leaves the app.
+    if (tab != 0) {
+      tab = 0;
+      render();
+    } else super.onBackPressed();
+  }
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    Snapshots.daily(this, db);
+  }
+
+  @Override
+  protected void onStop() {
+    super.onStop();
+    String uri = getPreferences(0).getString("master_uri", "");
+    if (!getPreferences(0).getBoolean("auto_master", false) || uri.isEmpty()) return;
+    if (db.scalar("SELECT COUNT(*) FROM entries") == 0) return;
+    String csv = db.masterCsv();
+    String hash = Integer.toHexString(csv.hashCode()) + ":" + csv.length();
+    if (hash.equals(getPreferences(0).getString("master_hash", ""))) return;
+    android.content.Context app = getApplicationContext();
+    // Cloud file providers can be slow, so write off the main thread.
+    new Thread(
+            () -> {
+              try (OutputStream out =
+                  app.getContentResolver().openOutputStream(Uri.parse(uri), "wt")) {
+                if (out == null) return;
+                out.write(csv.getBytes(StandardCharsets.UTF_8));
+                getPreferences(0).edit().putString("master_hash", hash).apply();
+              } catch (Exception ignored) {
+                // The Files tab still offers the manual update if the saved file stops working.
+              }
+            })
+        .start();
+  }
+
+  private void savedOffDevice() {
+    getPreferences(0).edit().putLong("last_offsite", System.currentTimeMillis()).apply();
   }
 
   @Override
@@ -614,7 +661,12 @@ public final class MainActivity extends Activity {
           new LinearLayout.LayoutParams(dp(48), dp(48)));
     root.addView(header);
 
+    // Keep the reading position when the same tab redraws after an edit.
+    int keepY = scroll != null && renderedTab == tab ? scroll.getScrollY() : 0;
+    renderedTab = tab;
     ScrollView scroll = new ScrollView(this);
+    this.scroll = scroll;
+    if (keepY > 0) scroll.post(() -> scroll.scrollTo(0, keepY));
     scroll.setFillViewport(true);
     scroll.setClipToPadding(false);
     content = column();
@@ -778,6 +830,31 @@ public final class MainActivity extends Activity {
     weighted(actions, button("Transfer", -1, GLASS, this::transfer));
     hero.addView(actions, margins(-1, -2, 12, 0));
 
+    long lastOffsite = getPreferences(0).getLong("last_offsite", 0);
+    long days = (System.currentTimeMillis() - lastOffsite) / 86_400_000L;
+    if (db.scalar("SELECT COUNT(*) FROM entries") > 0 && (lastOffsite == 0 || days >= 30)) {
+      LinearLayout remind = row();
+      remind.setMinimumHeight(dp(52));
+      remind.setPadding(dp(14), dp(8), dp(12), dp(8));
+      remind.setBackground(pressable(AMBER_SOFT, 14, false));
+      ImageView icon = tile(Glyph.ARCHIVE, Color.TRANSPARENT, AMBER);
+      LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(24), dp(24));
+      ip.setMarginEnd(dp(10));
+      remind.addView(icon, ip);
+      weighted(
+          remind,
+          strong(
+              lastOffsite == 0
+                  ? "No full backup saved off this phone yet"
+                  : "Last full backup off this phone: " + days + " days ago",
+              14,
+              AMBER));
+      remind.addView(strong("Save", 14, AMBER));
+      remind.addView(chevron(AMBER));
+      clickable(remind, () -> export(BACKUP));
+      content.addView(remind, margins(-1, -2, 10, 0));
+    }
+
     long uncat =
         db.scalar(
             "SELECT COUNT(*) FROM entries WHERE category IS NULL AND amount<0 AND transfer='' AND"
@@ -804,6 +881,7 @@ public final class MainActivity extends Activity {
           () -> {
             onlyUncategorized = true;
             search = "";
+            searchDraft = null;
             accountFilter = "";
             categoryFilter = "";
             filterMonth = false;
@@ -990,27 +1068,7 @@ public final class MainActivity extends Activity {
       LinearLayout r =
           item(
               list,
-              () ->
-                  new AlertDialog.Builder(this)
-                      .setTitle(category)
-                      .setItems(
-                          new String[] {
-                            "Set assigned amount", "View transactions", "Rename category"
-                          },
-                          (d, which) -> {
-                            if (which == 0) allocation(category);
-                            else if (which == 2) renameCategory(category);
-                            else {
-                              categoryFilter = category;
-                              accountFilter = "";
-                              search = "";
-                              onlyUncategorized = false;
-                              filterMonth = true;
-                              tab = 2;
-                              render();
-                            }
-                          })
-                      .show());
+              () -> categoryActions(category, available));
       LinearLayout col = column();
       LinearLayout top = row();
       top.setOrientation(LinearLayout.VERTICAL);
@@ -1101,7 +1159,7 @@ public final class MainActivity extends Activity {
         });
     LinearLayout searchRow = row();
     EditText query = new EditText(this);
-    query.setText(search);
+    query.setText(searchDraft != null ? searchDraft : search);
     query.setHint("Search transactions");
     query.setContentDescription("Search payee, account, category, or memo");
     query.setHintTextColor(MUTED);
@@ -1118,8 +1176,19 @@ public final class MainActivity extends Activity {
     Runnable runSearch =
         () -> {
           search = query.getText().toString().trim();
+          searchDraft = null;
           render();
         };
+    query.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence t, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence t, int a, int b, int c) {}
+
+          public void afterTextChanged(android.text.Editable t) {
+            searchDraft = t.toString();
+          }
+        });
     query.setOnEditorActionListener(
         (v, id, ev) -> {
           if (id != EditorInfo.IME_ACTION_SEARCH) return false;
@@ -1143,6 +1212,7 @@ public final class MainActivity extends Activity {
         (b, on) -> {
           onlyUncategorized = on;
           search = query.getText().toString().trim();
+          searchDraft = null;
           render();
         });
     weighted(filterRow, unc);
@@ -1159,6 +1229,7 @@ public final class MainActivity extends Activity {
               GHOST,
               () -> {
                 search = "";
+                searchDraft = null;
                 accountFilter = "";
                 categoryFilter = "";
                 filterMonth = false;
@@ -1324,6 +1395,24 @@ public final class MainActivity extends Activity {
         "Update saved master CSV",
         "Replace the file you chose last time with a fresh copy.",
         this::updateMaster);
+    Switch autoMaster = new Switch(this);
+    autoMaster.setText("Update it automatically when you leave the app");
+    autoMaster.setTextColor(INK);
+    autoMaster.setMinHeight(dp(52));
+    autoMaster.setPadding(dp(16), dp(8), dp(16), dp(8));
+    autoMaster.setTextSize(15);
+    autoMaster.setChecked(getPreferences(0).getBoolean("auto_master", false));
+    g.addView(autoMaster, new LinearLayout.LayoutParams(-1, -2));
+    autoMaster.setOnCheckedChangeListener(
+        (view, on) -> {
+          if (on && getPreferences(0).getString("master_uri", "").isEmpty()) {
+            view.setChecked(false);
+            notice("Choose where to save the master CSV first.");
+            export(EXPORT);
+            return;
+          }
+          getPreferences(0).edit().putBoolean("auto_master", on).apply();
+        });
 
     section("Full backup", null, null);
     g = group(content);
@@ -1341,6 +1430,18 @@ public final class MainActivity extends Activity {
         "Restore a backup",
         "Replaces everything on this device after you confirm.",
         () -> pick(RESTORE, "*/*"));
+
+    section("Automatic snapshots", null, null);
+    g = group(content);
+    action(
+        g,
+        Glyph.RESTORE,
+        ACCENT,
+        "Undo with a snapshot",
+        "Saved daily and before every import or restore, on this phone only (last "
+            + Snapshots.KEEP_DAILY
+            + " days). Use one to undo a bad import.",
+        this::restoreSnapshot);
 
     section("Settings", null, null);
     g = group(content);
@@ -1412,6 +1513,52 @@ public final class MainActivity extends Activity {
     return r;
   }
 
+  private void snapshot(String reason) {
+    try {
+      Snapshots.take(this, db, reason);
+    } catch (Exception ex) {
+      notice("Couldn’t save an automatic snapshot first.");
+    }
+  }
+
+  private void restoreSnapshot() {
+    List<Snapshots.Snapshot> all = Snapshots.list(this);
+    if (all.isEmpty()) {
+      notice("No snapshots yet. One is saved each day you open the app.");
+      return;
+    }
+    String[] labels = new String[all.size()];
+    for (int i = 0; i < labels.length; i++) labels[i] = all.get(i).label;
+    new AlertDialog.Builder(this)
+        .setTitle("Restore a snapshot")
+        .setItems(
+            labels,
+            (d, which) ->
+                new AlertDialog.Builder(this)
+                    .setTitle("Go back to " + labels[which] + "?")
+                    .setMessage(
+                        "Everything changes back to how it was then. Your current data is saved"
+                            + " as a new snapshot first, so you can switch back.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(
+                        "Restore",
+                        (d2, w) ->
+                            attempt(
+                                () -> {
+                                  try {
+                                    String json = Snapshots.read(all.get(which));
+                                    Snapshots.take(this, db, "before-restore");
+                                    db.restore(json);
+                                  } catch (Exception ex) {
+                                    throw new IllegalArgumentException(ex.getMessage(), ex);
+                                  }
+                                  render();
+                                  notice("Snapshot restored.");
+                                }))
+                    .show())
+        .show();
+  }
+
   private void editCurrency() {
     LinearLayout form = column();
     form.addView(
@@ -1448,8 +1595,12 @@ public final class MainActivity extends Activity {
   }
 
   private EditText field(LinearLayout form, String hint, String value, boolean number) {
+    return field(form, hint, value, number, new EditText(this));
+  }
+
+  private EditText field(
+      LinearLayout form, String hint, String value, boolean number, EditText e) {
     TextView l = label(form, hint);
-    EditText e = new EditText(this);
     e.setId(View.generateViewId());
     l.setLabelFor(e.getId());
     e.setText(value);
@@ -1472,7 +1623,11 @@ public final class MainActivity extends Activity {
 
   /** A date shown as YYYY-MM-DD that opens the system calendar instead of the keyboard. */
   private EditText dateField(LinearLayout form, String value) {
-    EditText e = field(form, "Date", value, false);
+    return dateField(form, "Date", value);
+  }
+
+  private EditText dateField(LinearLayout form, String label, String value) {
+    EditText e = field(form, label, value, false);
     e.setFocusable(false);
     e.setCursorVisible(false);
     e.setContentDescription("Date, " + value + ". Tap to choose a date.");
@@ -1550,7 +1705,7 @@ public final class MainActivity extends Activity {
     AmountInput amount =
         new AmountInput(this, "Opening balance", 0L, true, "debt", "money available");
     form.addView(amount);
-    EditText date = field(form, "Opening date (YYYY-MM-DD)", LocalDate.now().toString(), false);
+    EditText date = dateField(form, "Opening date", LocalDate.now().toString());
     form.addView(
         text(
             "Use the balance before the transactions you will import, so you don’t count them"
@@ -1590,22 +1745,85 @@ public final class MainActivity extends Activity {
         .setTitle(account)
         .setItems(
             new String[] {
-              "View transactions", "Rename account", "Edit account type", "Add transaction"
+              "View transactions",
+              "Reconcile with bank balance",
+              "Add transaction",
+              "Rename account",
+              "Edit account type"
             },
             (d, which) -> {
               if (which == 0) {
                 search = "";
+                searchDraft = null;
                 accountFilter = account;
                 categoryFilter = "";
                 filterMonth = false;
                 onlyUncategorized = false;
                 tab = 2;
                 render();
-              } else if (which == 1) renameAccount(account);
-              else if (which == 2) editAccountType(account);
-              else editEntry(null, account);
+              } else if (which == 1) reconcile(account);
+              else if (which == 2) editEntry(null, account);
+              else if (which == 3) renameAccount(account);
+              else editAccountType(account);
             })
         .show();
+  }
+
+  private void reconcile(String account) {
+    String today = LocalDate.now().toString();
+    long cleared = db.clearedBalance(account, today), working = db.balance(account, today);
+    LinearLayout form = column();
+    form.addView(
+        text(
+            "Cleared balance "
+                + money(cleared)
+                + (working == cleared
+                    ? "."
+                    : " · with uncleared transactions " + money(working) + ".")
+                + " Enter the current balance your bank shows.",
+            14,
+            MUTED));
+    AmountInput bank =
+        new AmountInput(this, "Bank balance", cleared, cleared >= 0, "owed", "available");
+    form.addView(bank);
+    dialog(
+        "Reconcile " + account,
+        form,
+        "Check",
+        () -> {
+          long actual = bank.cents();
+          if (actual == cleared) {
+            notice("Matches your bank. Cleared transactions are correct.");
+          } else if (actual == working) {
+            db.clearAll(account, today);
+            render();
+            notice("Matches once uncleared transactions are included. They are now cleared.");
+          } else {
+            long difference = Math.subtractExact(actual, cleared);
+            new AlertDialog.Builder(this)
+                .setTitle("Balances differ by " + money(difference))
+                .setMessage(
+                    "Look for missing or duplicate transactions first. If you can’t find the"
+                        + " difference, add a cleared adjustment dated today so the cleared balance"
+                        + " matches your bank. In a budget account it changes Ready to assign.")
+                .setNegativeButton("Keep looking", null)
+                .setPositiveButton(
+                    "Add adjustment",
+                    (d, w) ->
+                        attempt(
+                            () -> {
+                              Entry adj = new Entry();
+                              adj.account = account;
+                              adj.date = LocalDate.now().toString();
+                              adj.payee = "Reconciliation adjustment";
+                              adj.amount = difference;
+                              adj.cleared = true;
+                              db.save(adj, false);
+                              render();
+                            }))
+                .show();
+          }
+        });
   }
 
   private void editAccountType(String account) {
@@ -1670,6 +1888,82 @@ public final class MainActivity extends Activity {
         });
   }
 
+  private void categoryActions(String category, long available) {
+    List<String> options = new ArrayList<>();
+    if (available < 0) options.add("Cover overspending");
+    options.addAll(
+        Arrays.asList(
+            "Set assigned amount",
+            "Move money to another category",
+            "View transactions",
+            "Rename category"));
+    new AlertDialog.Builder(this)
+        .setTitle(category + " · " + money(available) + " available")
+        .setItems(
+            options.toArray(new String[0]),
+            (d, which) -> {
+              String op = options.get(which);
+              if (op.equals("Cover overspending")) moveMoney(category, false, -available);
+              else if (op.equals("Set assigned amount")) allocation(category);
+              else if (op.startsWith("Move money")) moveMoney(category, true, Math.max(0, available));
+              else if (op.equals("Rename category")) renameCategory(category);
+              else {
+                categoryFilter = category;
+                accountFilter = "";
+                search = "";
+                searchDraft = null;
+                onlyUncategorized = false;
+                filterMonth = true;
+                tab = 2;
+                render();
+              }
+            })
+        .show();
+  }
+
+  /** {@code fixedIsSource}: money leaves {@code fixed}; otherwise it arrives there. */
+  private void moveMoney(String fixed, boolean fixedIsSource, long suggested) {
+    String m = month.toString();
+    List<String> others = new ArrayList<>(), labels = new ArrayList<>();
+    for (String c : db.names("categories"))
+      if (!c.equals(fixed)) {
+        others.add(c);
+        labels.add(c + " · " + money(db.available(m, c)));
+      }
+    if (others.isEmpty()) {
+      notice("Add another category first.");
+      return;
+    }
+    LinearLayout form = column();
+    form.addView(
+        text(
+            (fixedIsSource ? "From " + fixed : "To " + fixed)
+                + " in "
+                + month.format(DateTimeFormatter.ofPattern("MMMM uuuu", Locale.getDefault()))
+                + ". Both assigned amounts change together.",
+            14,
+            MUTED));
+    int best = 0;
+    if (!fixedIsSource)
+      for (int i = 1; i < others.size(); i++)
+        if (db.available(m, others.get(i)) > db.available(m, others.get(best))) best = i;
+    Spinner other =
+        spinner(form, fixedIsSource ? "To category" : "Take from category", labels, best);
+    EditText amount = field(form, "Amount", suggested > 0 ? Finance.decimal(suggested) : "", true);
+    dialog(
+        fixedIsSource ? "Move money" : "Cover overspending",
+        form,
+        "Move",
+        () -> {
+          String picked = others.get(other.getSelectedItemPosition());
+          long cents = Finance.cents(amount.getText().toString(), false);
+          if (fixedIsSource) db.moveMoney(m, fixed, picked, cents);
+          else db.moveMoney(m, picked, fixed, cents);
+          render();
+          notice("Moved " + money(cents) + ".");
+        });
+  }
+
   private void allocation(String category) {
     LinearLayout form = column();
     long assigned = db.assigned(month.toString(), category);
@@ -1684,8 +1978,12 @@ public final class MainActivity extends Activity {
     form.addView(amount);
     form.addView(
         text(
-            "This replaces this month’s assigned amount. A negative amount releases money back to"
-                + " Ready to assign.",
+            "Available now "
+                + money(db.available(month.toString(), category))
+                + " · Ready to assign "
+                + money(db.ready(month.toString()))
+                + ". This replaces this month’s assigned amount; a negative amount releases money"
+                + " back to Ready to assign.",
             14,
             MUTED));
     dialog(
@@ -1728,7 +2026,12 @@ public final class MainActivity extends Activity {
     }
     Entry e = original == null ? new Entry() : original;
     LinearLayout form = column();
-    EditText payee = field(form, "Payee / description", e.payee, false);
+    AutoCompleteTextView payee = new AutoCompleteTextView(this);
+    field(form, "Payee / description", e.payee, false, payee);
+    payee.setThreshold(1);
+    payee.setAdapter(
+        new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, db.payees()));
+    Map<String, String> remembered = db.payeeCategories();
     AmountInput amount =
         new AmountInput(
             this,
@@ -1754,6 +2057,20 @@ public final class MainActivity extends Activity {
             "Category",
             categories,
             e.category.isEmpty() ? 0 : categories.indexOf(e.category));
+    // A new transaction gets the category last used for the same payee.
+    Runnable recall =
+        () -> {
+          if (original != null || category.getSelectedItemPosition() != 0) return;
+          String known =
+              remembered.get(payee.getText().toString().trim().toLowerCase(Locale.ROOT));
+          if (known != null && categories.contains(known))
+            category.setSelection(categories.indexOf(known));
+        };
+    payee.setOnItemClickListener((parent, v, pos, id) -> recall.run());
+    payee.setOnFocusChangeListener(
+        (v, focused) -> {
+          if (!focused) recall.run();
+        });
     EditText memo = field(form, "Memo", e.memo, false);
     CheckBox cleared = new CheckBox(this);
     cleared.setText("Cleared at institution");
@@ -1922,16 +2239,7 @@ public final class MainActivity extends Activity {
           throw new IOException("Choose a file smaller than 5 MB.");
         out.write(chunk, 0, count);
       }
-      byte[] bytes = out.toByteArray();
-      try {
-        return StandardCharsets.UTF_8
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .decode(java.nio.ByteBuffer.wrap(bytes))
-            .toString();
-      } catch (CharacterCodingException ex) {
-        return new String(bytes, Charset.forName("windows-1252"));
-      }
+      return YnabImport.decode(out.toByteArray());
     }
   }
 
@@ -1950,7 +2258,7 @@ public final class MainActivity extends Activity {
     try {
       if (request == IMPORT) {
         importText = read(uri);
-        mapImport();
+        mapImport(null);
       } else if (request == RESTORE) {
         String json = read(uri);
         new org.json.JSONObject(json);
@@ -1964,6 +2272,7 @@ public final class MainActivity extends Activity {
                 "Replace & restore",
                 (d, w) -> {
                   try {
+                    snapshot("before-restore");
                     db.restore(json);
                     render();
                     notice("Budget restored.");
@@ -1974,6 +2283,7 @@ public final class MainActivity extends Activity {
             .show();
       } else if (request == EXPORT || request == BACKUP) {
         write(uri, request == EXPORT ? db.masterCsv() : db.backup());
+        if (request == BACKUP) savedOffDevice();
         if (request == EXPORT) {
           try {
             getContentResolver()
@@ -1999,8 +2309,8 @@ public final class MainActivity extends Activity {
     new AlertDialog.Builder(this)
         .setTitle("Update the saved master CSV?")
         .setMessage(
-            "Replace that file with a fresh copy of all transactions. Updates happen only when you"
-                + " request them.")
+            "Replace that file with a fresh copy of all transactions. Turn on automatic updates"
+                + " in Files to skip this step.")
         .setNegativeButton("Cancel", null)
         .setPositiveButton(
             "Update",
@@ -2015,13 +2325,78 @@ public final class MainActivity extends Activity {
         .show();
   }
 
-  private void mapImport() {
+  /** Saved column mappings, keyed by the file's header row, so each bank is mapped once. */
+  private static String profileKey(List<String> headers) {
+    StringBuilder b = new StringBuilder("profile:");
+    for (String h : headers) b.append(h.trim().toLowerCase(Locale.ROOT)).append('\u001f');
+    return b.toString();
+  }
+
+  private void saveProfile(List<String> headers, CsvImport.Mapping m) {
+    try {
+      org.json.JSONObject o = new org.json.JSONObject();
+      o.put("date", m.date).put("payee", m.payee).put("amount", m.amount);
+      o.put("debit", m.debit).put("credit", m.credit).put("memo", m.memo);
+      o.put("reverse", m.reverse).put("decimalComma", m.decimalComma);
+      o.put("pattern", m.pattern).put("account", m.account).put("category", m.category);
+      getSharedPreferences("import_profiles", 0)
+          .edit()
+          .putString(profileKey(headers), o.toString())
+          .apply();
+    } catch (org.json.JSONException ignored) {
+      // A mapping that cannot be remembered still imports normally.
+    }
+  }
+
+  private CsvImport.Mapping loadProfile(List<String> headers) {
+    String json = getSharedPreferences("import_profiles", 0).getString(profileKey(headers), null);
+    if (json == null) return null;
+    try {
+      org.json.JSONObject o = new org.json.JSONObject(json);
+      CsvImport.Mapping m = new CsvImport.Mapping();
+      m.date = o.getInt("date");
+      m.payee = o.getInt("payee");
+      m.amount = o.getInt("amount");
+      m.debit = o.getInt("debit");
+      m.credit = o.getInt("credit");
+      m.memo = o.getInt("memo");
+      m.reverse = o.getBoolean("reverse");
+      m.decimalComma = o.getBoolean("decimalComma");
+      m.pattern = o.getString("pattern");
+      m.account = o.getString("account");
+      m.category = o.getString("category");
+      return m;
+    } catch (org.json.JSONException ex) {
+      return null;
+    }
+  }
+
+  private static int pick(List<String> values, String value, int fallback) {
+    int i = values.indexOf(value);
+    return i >= 0 ? i : fallback;
+  }
+
+  /** Fills blank categories from the category each payee was last given. */
+  private void rememberCategories(CsvImport.Preview preview) {
+    Map<String, String> remembered = db.payeeCategories();
+    Set<String> categories = new HashSet<>(db.names("categories"));
+    for (Entry e : preview.entries)
+      if (e.category.isEmpty() && e.amount < 0) {
+        String known = remembered.get(e.payee.trim().toLowerCase(Locale.ROOT));
+        if (known != null && categories.contains(known)) e.category = known;
+      }
+  }
+
+  private void mapImport(CsvImport.Mapping prefill) {
     List<List<String>> rows = Finance.parseCsv(importText, Finance.delimiter(importText));
     if (rows.isEmpty()) throw new IllegalArgumentException("CSV is empty.");
     if (CsvImport.isMaster(rows.get(0))) {
-      review(CsvImport.preview(rows, new CsvImport.Mapping(), db.entries()));
+      review(CsvImport.preview(rows, new CsvImport.Mapping(), db.entries()), null);
       return;
     }
+    boolean saved = prefill == null && loadProfile(rows.get(0)) != null;
+    if (prefill == null) prefill = loadProfile(rows.get(0));
+    CsvImport.Mapping pre = prefill;
     List<String> accounts = db.names("accounts");
     if (accounts.isEmpty()) {
       notice("Add an account before importing an institution CSV.");
@@ -2031,18 +2406,31 @@ public final class MainActivity extends Activity {
     LinearLayout form = column();
     form.addView(
         text(
-            (rows.size() - 1)
+            (saved ? "Using the settings saved for this file layout. " : "")
+                + (rows.size() - 1)
                 + " rows detected. The first row must contain column names. Amounts and preview use"
                 + " your budget’s "
                 + db.currency()
                 + " currency.",
             14,
             MUTED));
-    Spinner account = spinner(form, "Import into account", accounts, 0);
+    Spinner account =
+        spinner(
+            form, "Import into account", accounts, pre == null ? 0 : pick(accounts, pre.account, 0));
     List<String> categories = new ArrayList<>();
     categories.add("Unassigned / income");
     categories.addAll(db.names("categories"));
-    Spinner category = spinner(form, "Category for these transactions", categories, 0);
+    Spinner category =
+        spinner(
+            form,
+            "Category for these transactions",
+            categories,
+            pre == null || pre.category.isEmpty() ? 0 : pick(categories, pre.category, 0));
+    form.addView(
+        text(
+            "With Unassigned, payees you have categorized before get their usual category.",
+            13,
+            MUTED));
     List<String> headers = rows.get(0), columns = new ArrayList<>();
     columns.add("Not mapped");
     columns.addAll(headers);
@@ -2052,49 +2440,49 @@ public final class MainActivity extends Activity {
                 form,
                 "Date column",
                 columns,
-                CsvImport.guess(headers, "Date", "Transaction Date", "Posting Date", "Posted Date")
+                (pre == null ? CsvImport.guess(headers, "Date", "Transaction Date", "Posting Date", "Posted Date") : pre.date)
                     + 1),
         payee =
             spinner(
                 form,
                 "Payee column",
                 columns,
-                CsvImport.guess(headers, "Payee", "Description", "Merchant", "Name") + 1),
+                (pre == null ? CsvImport.guess(headers, "Payee", "Description", "Merchant", "Name") : pre.payee) + 1),
         amount =
             spinner(
                 form,
                 "Signed amount (takes priority over debit/credit)",
                 columns,
-                CsvImport.guess(headers, "Amount", "Transaction Amount") + 1),
+                (pre == null ? CsvImport.guess(headers, "Amount", "Transaction Amount") : pre.amount) + 1),
         debit =
             spinner(
                 form,
                 "Debit / withdrawal (positive values)",
                 columns,
-                CsvImport.guess(headers, "Debit", "Withdrawal", "Withdrawals", "Outflow") + 1),
+                (pre == null ? CsvImport.guess(headers, "Debit", "Withdrawal", "Withdrawals", "Outflow") : pre.debit) + 1),
         credit =
             spinner(
                 form,
                 "Credit / deposit (positive values)",
                 columns,
-                CsvImport.guess(headers, "Credit", "Deposit", "Deposits", "Inflow") + 1),
+                (pre == null ? CsvImport.guess(headers, "Credit", "Deposit", "Deposits", "Inflow") : pre.credit) + 1),
         memo =
             spinner(
                 form,
                 "Memo column (optional)",
                 columns,
-                CsvImport.guess(headers, "Memo", "Notes") + 1);
+                (pre == null ? CsvImport.guess(headers, "Memo", "Notes") : pre.memo) + 1);
+    List<String> formats =
+        Arrays.asList("M/d/uuuu", "d/M/uuuu", "uuuu-MM-dd", "M-d-uuuu", "d-M-uuuu", "d.M.uuuu");
     Spinner format =
-        spinner(
-            form,
-            "Date format",
-            Arrays.asList("M/d/uuuu", "d/M/uuuu", "uuuu-MM-dd", "M-d-uuuu", "d-M-uuuu", "d.M.uuuu"),
-            0);
+        spinner(form, "Date format", formats, pre == null ? 0 : pick(formats, pre.pattern, 0));
     CheckBox reverse = new CheckBox(this);
     reverse.setText("Reverse signed amounts (positive = spending)");
+    reverse.setChecked(pre != null && pre.reverse);
     form.addView(reverse);
     CheckBox comma = new CheckBox(this);
     comma.setText("Decimal comma (1.234,56)");
+    comma.setChecked(pre != null && pre.decimalComma);
     form.addView(comma);
     dialog(
         "Map your CSV",
@@ -2113,11 +2501,15 @@ public final class MainActivity extends Activity {
           m.pattern = choice(format);
           m.reverse = reverse.isChecked();
           m.decimalComma = comma.isChecked();
-          review(CsvImport.preview(rows, m, db.entries()));
+          CsvImport.Preview preview = CsvImport.preview(rows, m, db.entries());
+          if (!preview.headerLooksLikeData) saveProfile(headers, m);
+          if (m.category.isEmpty()) rememberCategories(preview);
+          review(preview, m);
         });
   }
 
-  private void review(CsvImport.Preview preview) {
+  /** {@code mapping} is null for a master CSV, which has no column mapping to go back to. */
+  private void review(CsvImport.Preview preview, CsvImport.Mapping mapping) {
     LinearLayout form = column();
     form.addView(
         text(
@@ -2131,10 +2523,33 @@ public final class MainActivity extends Activity {
             INK));
     if (!preview.errors.isEmpty()) {
       form.addView(
-          text("Nothing will be imported until these errors are fixed in the CSV.", 14, RED));
+          text(
+              "These rows can’t be read. Go back and check the date format and amount columns,"
+                  + " or skip them and review the rest.",
+              14,
+              RED));
       for (String err : preview.errors.subList(0, Math.min(20, preview.errors.size())))
         form.addView(text(err, 13, RED));
-      dialog("Fix import errors", form, "Close", () -> {});
+      if (preview.errors.size() > 20)
+        form.addView(text("…and " + (preview.errors.size() - 20) + " more.", 13, RED));
+      ScrollView errorScroll = new ScrollView(this);
+      form.setPadding(dp(24), dp(4), dp(24), dp(12));
+      errorScroll.addView(form);
+      AlertDialog.Builder b =
+          new AlertDialog.Builder(this).setTitle("Some rows can’t be imported").setView(errorScroll);
+      if (mapping != null)
+        b.setNegativeButton("Back to mapping", (d, w) -> attempt(() -> mapImport(mapping)));
+      else b.setNegativeButton("Close", null);
+      if (!preview.entries.isEmpty())
+        b.setPositiveButton(
+            "Skip " + preview.errors.size() + " and continue",
+            (d, w) ->
+                attempt(
+                    () -> {
+                      preview.errors.clear();
+                      review(preview, mapping);
+                    }));
+      b.show();
       return;
     }
     if (preview.entries.size() > 1500)
@@ -2150,6 +2565,13 @@ public final class MainActivity extends Activity {
                     + " transactions can have the same date, payee, and amount.",
             14,
             MUTED));
+    if (preview.headerLooksLikeData)
+      form.addView(
+          text(
+              "The first row looks like a transaction, not column names. It is listed first and"
+                  + " unticked; tick it if it is a real transaction.",
+              14,
+              RED));
     List<CheckBox> boxes = new ArrayList<>();
     for (Entry e : preview.entries) {
       CheckBox b = new CheckBox(this);
@@ -2163,8 +2585,9 @@ public final class MainActivity extends Activity {
               + e.account
               + " · "
               + (e.category.isEmpty() ? "Unassigned / income" : e.category)
-              + (preview.duplicates.contains(e.id) ? " · Possible duplicate" : ""));
-      b.setChecked(!preview.duplicates.contains(e.id));
+              + (preview.duplicates.contains(e.id) ? " · Possible duplicate" : "")
+              + (e.id.equals(preview.firstRowId) ? " · First row" : ""));
+      b.setChecked(!preview.duplicates.contains(e.id) && !e.id.equals(preview.firstRowId));
       b.setEnabled(!preview.existingIds.contains(e.id));
       form.addView(b);
       boxes.add(b);
@@ -2194,15 +2617,20 @@ public final class MainActivity extends Activity {
             if (boxes.get(i).isChecked()) selected.add(preview.entries.get(i));
           if (selected.isEmpty())
             throw new IllegalArgumentException("Select at least one new transaction.");
+          snapshot("before-import");
           db.importEntries(selected, preview.master);
           tab = 2;
           search = "";
+          searchDraft = null;
           accountFilter = "";
           categoryFilter = "";
           filterMonth = false;
           onlyUncategorized = false;
           render();
-          notice("Imported " + selected.size() + " transactions.");
+          notice(
+              "Imported "
+                  + selected.size()
+                  + " transactions. To undo, use Files › Undo with a snapshot.");
         });
   }
 }

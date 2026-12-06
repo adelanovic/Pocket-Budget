@@ -26,6 +26,10 @@ public final class CsvImport {
     public final List<String> errors = new ArrayList<>();
     public final Set<String> duplicates = new HashSet<>(), existingIds = new HashSet<>();
     public boolean master;
+    /** True when the first row looks like a transaction instead of column names. */
+    public boolean headerLooksLikeData;
+    /** ID of the first row, offered unticked when the file has no header row. */
+    public String firstRowId = "";
   }
 
   public static int guess(List<String> headers, String... terms) {
@@ -53,10 +57,39 @@ public final class CsvImport {
       counts.merge(e.fingerprint(), 1, Integer::sum);
     }
     Set<String> fileIds = new HashSet<>();
-    for (int i = 1; i < rows.size(); i++)
+    if (!p.master && m.date < rows.get(0).size())
       try {
+        Finance.date(rows.get(0).get(m.date).trim(), m.pattern);
+        p.headerLooksLikeData = true;
+      } catch (RuntimeException notADate) {
+        // Expected: a real header row holds a column name here.
+      }
+    // Some banks write every withdrawal as a negative debit. Only then is the sign ignored; a
+    // negative value among positive debits is a refund and stays an error to check by hand.
+    boolean negativeDebits = false;
+    if (!p.master && m.amount < 0 && m.debit >= 0) {
+      boolean anyNegative = false, anyPositive = false;
+      for (int i = p.headerLooksLikeData ? 0 : 1; i < rows.size(); i++) {
         List<String> r = rows.get(i);
-        if (r.size() != rows.get(0).size())
+        if (m.debit >= r.size() || r.get(m.debit).trim().isEmpty()) continue;
+        try {
+          long d = Finance.cents(r.get(m.debit).trim(), m.decimalComma);
+          if (d < 0) anyNegative = true;
+          else if (d > 0) anyPositive = true;
+        } catch (RuntimeException ignored) {
+          // Reported per row below.
+        }
+      }
+      negativeDebits = anyNegative && !anyPositive;
+    }
+    for (int i = p.headerLooksLikeData ? 0 : 1; i < rows.size(); i++)
+      try {
+        List<String> r = new ArrayList<>(rows.get(i));
+        int width = rows.get(0).size();
+        // Many banks add a trailing comma to data rows or drop empty trailing cells.
+        while (r.size() > width && r.get(r.size() - 1).trim().isEmpty()) r.remove(r.size() - 1);
+        if (!p.master) while (r.size() < width) r.add("");
+        if (r.size() != width)
           throw new IllegalArgumentException("Column count differs from header.");
         Entry e = new Entry();
         if (p.master) {
@@ -99,10 +132,10 @@ public final class CsvImport {
             String debit = cell(r, m.debit), credit = cell(r, m.credit);
             long d = debit.isEmpty() ? 0 : Finance.cents(debit, m.decimalComma),
                 c = credit.isEmpty() ? 0 : Finance.cents(credit, m.decimalComma);
-            if (d < 0 || c < 0)
+            if (c < 0 || (d < 0 && !negativeDebits))
               throw new IllegalArgumentException(
                   "Debit/credit columns must be positive; use signed Amount for negative values.");
-            e.amount = c - d;
+            e.amount = c - Math.abs(d);
           }
           int count = counts.getOrDefault(e.fingerprint(), 0);
           if (count > 0) {
@@ -111,9 +144,10 @@ public final class CsvImport {
           }
         }
         if (e.payee.trim().isEmpty()) throw new IllegalArgumentException("Payee is blank.");
+        if (i == 0) p.firstRowId = e.id;
         p.entries.add(e);
       } catch (RuntimeException ex) {
-        p.errors.add("Row " + (i + 1) + ": " + ex.getMessage());
+        if (i > 0) p.errors.add("Row " + (i + 1) + ": " + ex.getMessage());
       }
     return p;
   }

@@ -79,7 +79,7 @@ public final class YnabImport {
     return out.toByteArray();
   }
 
-  private static String decode(byte[] bytes) throws IOException {
+  static String decode(byte[] bytes) throws IOException {
     Charset encoding =
         bytes.length > 1
                 && ((bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xfe)
@@ -329,18 +329,28 @@ public final class YnabImport {
     android.database.sqlite.SQLiteDatabase sql = db.getWritableDatabase();
     sql.beginTransaction();
     try {
+      Set<String> current = new HashSet<>();
+      for (String name : db.names("accounts")) current.add(name.trim().toLowerCase(Locale.ROOT));
       for (String account : p.accountKinds.keySet())
-        if (db.names("accounts").contains(account))
+        if (current.contains(account.trim().toLowerCase(Locale.ROOT)))
           throw new IllegalArgumentException(
               "Account already exists: "
                   + account
                   + ". YNAB migration is a one-time import into new accounts; repeated imports are"
                   + " blocked to prevent duplicates.");
-      for (Allocation a : p.allocations)
+      Map<String, String> known = new HashMap<>();
+      for (String name : db.names("categories")) known.put(name.toLowerCase(Locale.ROOT), name);
+      Set<String> seen = new HashSet<>();
+      for (Allocation a : p.allocations) {
+        String clean = BudgetDb.cleanName(a.category);
+        String category = known.getOrDefault(clean.toLowerCase(Locale.ROOT), clean);
+        if (!seen.add(a.month + "/" + category.toLowerCase(Locale.ROOT)))
+          throw new IllegalArgumentException(
+              "The YNAB file assigns " + category + " twice in " + a.month + ".");
         if (db.scalar(
                 "SELECT COUNT(*) FROM allocations WHERE month=? AND category=?",
                 a.month,
-                a.category)
+                category)
             > 0)
           throw new IllegalArgumentException(
               "An allocation already exists for "
@@ -348,11 +358,18 @@ public final class YnabImport {
                   + " in "
                   + a.month
                   + ". Import without monthly assignments to preserve it.");
+      }
       db.importEntries(p.entries, true);
-      Set<String> existing = new HashSet<>(db.names("categories"));
+      Map<String, String> existing = new HashMap<>();
+      for (String name : db.names("categories")) existing.put(name.toLowerCase(Locale.ROOT), name);
       for (Allocation a : p.allocations) {
-        if (existing.add(a.category)) db.addName("categories", a.category);
-        db.allocate(a.month, a.category, a.amount);
+        String clean = BudgetDb.cleanName(a.category);
+        String category = existing.get(clean.toLowerCase(Locale.ROOT));
+        if (category == null) {
+          db.addName("categories", clean);
+          existing.put(clean.toLowerCase(Locale.ROOT), category = clean);
+        }
+        db.allocate(a.month, category, a.amount);
       }
       sql.setTransactionSuccessful();
     } finally {
