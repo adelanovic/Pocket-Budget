@@ -33,7 +33,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 ## Install
 
-Every version is published on the [Releases page](https://github.com/adelanovic/thank-me-later/releases) with its APK attached. Open it on your phone while signed in to GitHub and tap the APK to install. To publish a new version, raise `versionCode` and `versionName` in `app/build.gradle`, commit, then run `scripts/release.ps1` (it needs the GitHub CLI signed in with `gh auth login`).
+**[Download the latest version](https://github.com/adelanovic/thank-me-later/releases/latest)**: open that page on your Android phone, tap the `.apk` file under Assets, and allow installing from your browser if Android asks. Android 8.0 or newer. Updates install over the previous version and keep your data. Every version is listed on the [Releases page](https://github.com/adelanovic/thank-me-later/releases). To publish a new version, raise `versionCode` and `versionName` in `app/build.gradle`, commit, then run `scripts/release.ps1` (it needs the GitHub CLI signed in with `gh auth login`).
 
 The locally built, signed APK is `dist/thank-me-later-0.12.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. It has automated JVM and Android-framework tests and emulator checks, and is in daily use on a personal phone.
 
