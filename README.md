@@ -1,13 +1,13 @@
 # Thank Me Later
 
-A personal, native Android envelope-budgeting app. No YNAB account, subscription, bank connection, server, analytics, or internet permission. Transactions live in a private SQLite database on your phone. Built with Java and Android platform views; no runtime third-party libraries.
+A personal, native Android envelope-budgeting app. No account, subscription, bank connection, server, analytics, or internet permission. Transactions live in a private SQLite database on your phone. Built with Java and Android platform views; no runtime third-party libraries.
 
 **What it does**
 
 - Envelope budgeting: assign every dollar to a category each month; leftovers and overspending carry forward. Move money between categories or cover overspending in one step.
 - Accounts grouped by type (checking, savings, credit card, cash, loan, mortgage, investment, other), in any order you like. Investments, loans and mortgages can be tracked outside the budget so they don't count toward Ready to assign.
 - Transactions with payee memory, split transactions across categories, transfers between accounts, recurring bills and paychecks, and reconciling against your bank balance.
-- Imports from your bank's CSV files (with saved column settings per bank) and a one-time migration from YNAB.
+- Imports from your bank's CSV files (with saved column settings per bank) and a one-time import from YNAB.
 - Net worth with manually valued investments, debts and property, plus a monthly spending and saving flow chart.
 - A master CSV of every transaction (optionally updated automatically), full JSON backups, and automatic snapshots to undo mistakes.
 - Optional app lock with your fingerprint or screen lock; screenshots blocked; black or white theme.
@@ -59,7 +59,7 @@ On another Windows machine, install JDK 17 and the Android command-line tools fi
 
 ## Start a budget
 
-A new install opens on a setup screen: add your first account, or bring your history in from YNAB, a bank CSV or a backup. Once money is waiting in **Ready to assign** and nothing has been assigned yet, Overview points you to the Budget tab.
+A new install opens on a setup screen: add your first account, or bring in your history from a bank CSV, another budgeting app or a backup. Once money is waiting in **Ready to assign** and nothing has been assigned yet, Overview points you to the Budget tab.
 
 Accounts are grouped by type: checking, savings, credit card, loan, mortgage, cash, investment, or other. Tap an account and choose **Edit account type** to classify existing accounts. Type labels are separate from budget treatment: relabeling an account preserves its budget totals. New loans and mortgages default to tracking debt; investments default to tracking investments. The editor also lets you explicitly change budget treatment. Type labels are preserved in full backups and the master CSV's `account_subtype` column; older CSVs and backups still import.
 
@@ -67,7 +67,7 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 2. In **Files**, set your currency if needed. The default is USD; this version uses one currency with two decimal places. Changing the label does not convert amounts.
 3. Add transactions manually, or import your institution's CSV. For manual entries, type the amount without a sign and use the switch: **Negative · money out** (red) or **Positive · money in** (green). Editing keeps the original direction. Leave income unassigned. Categorized positive amounts act as refunds to that category. CSV imports still interpret signs using the selected column mapping.
 4. In **Budget**, tap a category to set its total assigned amount for the selected month. Unspent balances and overspending carry forward. Negative assignments return money to the unassigned pool.
-5. Use **Transfer** for movement between your accounts. Both entries are saved together and cancel in your total balance. Credit-card payments can be recorded this way. There is no separate YNAB-style credit-card payment envelope automation.
+5. Use **Transfer** for movement between your accounts. Both entries are saved together and cancel in your total balance. Credit-card payments can be recorded this way. Credit cards have no separate payment category.
 6. Tap a transaction to edit, toggle its cleared status, or delete it. Choose **Edit transfer** to change a transfer's accounts, amount or date together while keeping its IDs, notes and cleared status. Transfers can be cleared individually or deleted as a pair.
 
 ### Manage and find your records
@@ -96,7 +96,7 @@ The app opens in the black theme. In **Files → Settings**, turn off **Night mo
 
 Open **Spending & saving** from Overview for a monthly flow diagram and full text breakdown. Choose the accounts that hold your savings; the app does not guess from their names. Savings are linked transfers to those accounts minus withdrawals. Transfers between other budget accounts, including credit-card payments, are excluded. Spending is categorized activity net of refunds; uncategorized outflows appear as **Needs review**. Starting balances and changes in account balances are shown separately to keep the diagram balanced.
 
-The chart supports tapping flows, keyboard navigation, and night mode. Savings selection is a local device preference. Activity inside selected savings accounts is outside this diagram's budget-account pool. Imported payments or contributions without transfer links cannot be recognized reliably: they remain categorized spending or Needs review. In particular, YNAB budget-to-tracking contributions remain unlinked. This chart does not calculate investment returns or treat budget assignments as actual saved money.
+The chart supports tapping flows, keyboard navigation, and night mode. Savings selection is a local device preference. Activity inside selected savings accounts is outside this diagram's budget-account pool. Imported payments or contributions without transfer links cannot be recognized reliably: they remain categorized spending or Needs review. This chart does not calculate investment returns or treat budget assignments as actual saved money.
 
 ### Assets and liabilities
 
@@ -117,15 +117,17 @@ Use **Export valuation history CSV** for all manually tracked valuations. The ma
 
 ## CSV import and export
 
-### Switch from YNAB
+### Import from YNAB
 
-Use **Files → Import from YNAB**. Select the complete export ZIP, or select the Register and Plan/Budget CSV or TSV files together in Android's file picker. The register is required; the plan is optional. Files are read locally. No YNAB credentials are requested.
+Thank Me Later is not affiliated with YNAB; this import reads YNAB's own export files.
+
+Use **Files → Import from YNAB**. Select the complete export ZIP, or select the Register and Plan/Budget CSV or TSV files together in Android's file picker. The register is required; the plan is optional. Files are read locally. No login is requested.
 
 Choose the export's date and decimal formats, then set each account's type: checking, savings, credit card, cash or other budget account, or a tracked loan, mortgage, investment or other asset. The export does not supply types, so each is first guessed from the account's name (for example "Visa" → credit card, "Roth IRA" → investment). Review transaction counts, ending balances, and warnings before importing. The importer preserves account names, category groups as `Group / Category`, memos, flags as notes, clearing status, starting balances, individual split lines, and paired transfers. Monthly Assigned/Budgeted amounts can be imported from the plan file. Tracking contributions retain their spending category on the budget side.
 
-This is a one-time migration into new accounts. Existing account names and conflicting monthly assignments block the import; errors roll back the entire migration. Export all accounts and full history so both sides of transfers are present. Unmatched transfers and split-summary rows block saving. Targets, credit-card payment envelopes, and YNAB's calculated Available/Activity columns are not migrated. Thank Me Later recalculates balances using its own simpler rules, so compare results before relying on them. Closed empty accounts cannot be reconstructed from transaction rows alone.
+This is a one-time migration into new accounts. Existing account names and conflicting monthly assignments block the import; errors roll back the entire migration. Export all accounts and full history so both sides of transfers are present. Unmatched transfers and split-summary rows block saving. Targets, credit-card payment envelopes, and the export's calculated Available/Activity columns are not migrated. Thank Me Later recalculates balances using its own simpler rules, so compare results before relying on them. Closed empty accounts cannot be reconstructed from transaction rows alone.
 
-Limits: 50,000 register rows, 8 MB per CSV/TSV, and 32 MB total expanded ZIP contents. UTF-8, UTF-16 with BOM, and Windows-1252 are supported. The importer is tested with synthetic exports; no personal YNAB export was supplied. Try `samples/ynab-register.csv` with `samples/ynab-plan.csv` in a fresh test budget; classify **Demo Fund** as investment tracking.
+Limits: 50,000 register rows, 8 MB per CSV/TSV, and 32 MB total expanded ZIP contents. UTF-8, UTF-16 with BOM, and Windows-1252 are supported. The importer is tested with synthetic exports; no real export was available for testing. Try `samples/ynab-register.csv` with `samples/ynab-plan.csv` in a fresh test budget; classify **Demo Fund** as investment tracking.
 
 ### Institution and master files
 
@@ -192,16 +194,16 @@ Build reference: [Android Gradle Plugin 8.9 compatibility](https://developer.and
 
 ## Current scope
 
-Thank Me Later is built for one person's budget on one Android phone and is independent of YNAB. It is in daily use, and every version is published on the Releases page.
+Thank Me Later is built for one person's budget on one Android phone. It is in daily use, and every version is published on the Releases page.
 
 Not included:
 
 - **Automatic bank sync.** Bank data comes in only through CSV files you download yourself; there is no Plaid or any other connection.
 - **Sync between devices or with a partner.** One phone holds the budget; move it with a full backup.
 - **Multiple currencies.** One currency per budget, with two decimal places.
-- **Category goals and category groups.** YNAB groups are kept as part of the category name (`Group / Category`).
+- **Category goals and category groups.** Imported category groups are kept as part of the category name (`Group / Category`).
 - **Deleting or archiving accounts and categories.** Both can be renamed (and accounts reordered), but not removed or hidden.
-- **YNAB's credit-card payment envelopes.** Card payments are ordinary transfers.
+- **Credit-card payment categories.** Card payments are ordinary transfers.
 - **Automatic investment or property values.** Net worth holdings are valued by hand.
 
 Data exists only on the device and in exports you explicitly save.
