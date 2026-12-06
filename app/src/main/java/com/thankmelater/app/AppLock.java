@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.View;
 
 /**
  * Optional app lock. When it is on, the app asks for a fingerprint, face or the phone's screen
@@ -22,9 +23,13 @@ final class AppLock implements Application.ActivityLifecycleCallbacks {
 
   private AppLock() {}
 
+  private static Application installedOn;
+
+  /** Called once per process from {@link App}; a new process always starts locked. */
   static void install(Application app) {
-    if (instance != null) return;
+    if (installedOn == app) return;
     instance = new AppLock();
+    installedOn = app;
     app.registerActivityLifecycleCallbacks(instance);
   }
 
@@ -48,18 +53,44 @@ final class AppLock implements Application.ActivityLifecycleCallbacks {
     if (instance != null) instance.locked = false;
   }
 
+  /** Locks immediately, as after a cold start. Used by tests. */
+  static void lockNow() {
+    if (instance != null) instance.locked = true;
+  }
+
+  /** True while the lock screen must be shown before anything else. */
+  static boolean showing(Context c) {
+    return instance != null && instance.locked && enabled(c) && available(c);
+  }
+
   @Override
   public void onActivityStarted(Activity a) {
     if (started == 0
         && backgroundSince > 0
         && SystemClock.elapsedRealtime() - backgroundSince > GRACE_MS) locked = true;
     started++;
+    // Hide the screen's contents until it is unlocked, so nothing shows before the lock screen.
+    if (!(a instanceof LockActivity)) hide(a, showing(a));
   }
 
   @Override
   public void onActivityResumed(Activity a) {
-    if (locked && !(a instanceof LockActivity) && enabled(a) && available(a))
-      a.startActivity(new Intent(a, LockActivity.class));
+    if (a instanceof LockActivity) return;
+    if (showing(a)) {
+      hide(a, true);
+      a.startActivity(
+          new Intent(a, LockActivity.class)
+              .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+    } else hide(a, false);
+  }
+
+  /**
+   * Hides the screen's content area. (Android makes the window itself visible again after every
+   * resume, so the window can't be used for this.)
+   */
+  private static void hide(Activity a, boolean hidden) {
+    View content = a.findViewById(android.R.id.content);
+    if (content != null) content.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
   }
 
   @Override

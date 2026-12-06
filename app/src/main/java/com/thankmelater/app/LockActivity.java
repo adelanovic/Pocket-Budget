@@ -93,7 +93,7 @@ public final class LockActivity extends Activity {
               .setSubtitle("Fingerprint, face or screen lock");
       if (Build.VERSION.SDK_INT >= 30)
         b.setAllowedAuthenticators(
-            BiometricManager.Authenticators.BIOMETRIC_WEAK
+            BiometricManager.Authenticators.BIOMETRIC_STRONG
                 | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
       else b.setDeviceCredentialAllowed(true);
       b.build()

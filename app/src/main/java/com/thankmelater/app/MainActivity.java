@@ -77,7 +77,6 @@ public final class MainActivity extends Activity {
   public void onCreate(Bundle state) {
     AppAppearance.apply(this);
     super.onCreate(state);
-    AppLock.install(getApplication());
     db = new BudgetDb(this);
     if (state != null) {
       tab = state.getInt("tab");
@@ -123,7 +122,9 @@ public final class MainActivity extends Activity {
       int posted = db.postDueRecurring(LocalDate.now().toString());
       if (posted > 0) {
         render();
-        notice(
+        // A toast would show over the lock screen, so only announce it once unlocked.
+        if (!AppLock.showing(this))
+          notice(
             posted == 1
                 ? "Entered 1 recurring transaction."
                 : "Entered " + posted + " recurring transactions.");
@@ -685,6 +686,8 @@ public final class MainActivity extends Activity {
     if (keepY > 0) scroll.post(() -> scroll.scrollTo(0, keepY));
     scroll.setFillViewport(true);
     scroll.setClipToPadding(false);
+    // A keyboard focus ring around the whole page only greys it out; the controls keep theirs.
+    scroll.setDefaultFocusHighlightEnabled(false);
     content = column();
     content.setPadding(dp(16), dp(6), dp(16), dp(28));
     scroll.addView(content);
@@ -1273,6 +1276,7 @@ public final class MainActivity extends Activity {
         });
     LinearLayout searchRow = row();
     EditText query = new EditText(this);
+    Ui.noLearning(query);
     query.setText(searchDraft != null ? searchDraft : search);
     query.setHint("Search transactions");
     query.setContentDescription("Search payee, account, category, or memo");
@@ -1626,7 +1630,7 @@ public final class MainActivity extends Activity {
     g.addView(lock, new LinearLayout.LayoutParams(-1, -2));
     TextView lockNote =
         text(
-            "Ask for your fingerprint, face or screen lock when the app opens, and after a minute"
+            "Ask for your fingerprint or screen lock when the app opens, and after a minute"
                 + " away.",
             13,
             MUTED);
@@ -1777,6 +1781,7 @@ public final class MainActivity extends Activity {
 
   private EditText field(
       LinearLayout form, String hint, String value, boolean number, EditText e) {
+    Ui.noLearning(e);
     TextView l = label(form, hint);
     e.setId(View.generateViewId());
     l.setLabelFor(e.getId());
@@ -2383,6 +2388,7 @@ public final class MainActivity extends Activity {
       line.category.setSelection(categories.indexOf(part.category));
     weighted(top, line.category);
     line.amount = new EditText(this);
+    Ui.noLearning(line.amount);
     line.amount.setHint("0.00");
     line.amount.setText(part.amount == 0 ? "" : Finance.decimal(Math.abs(part.amount)));
     line.amount.setInputType(
@@ -2409,6 +2415,7 @@ public final class MainActivity extends Activity {
     top.addView(line.amount, new LinearLayout.LayoutParams(dp(120), dp(48)));
     box.addView(top);
     line.memo = new EditText(this);
+    Ui.noLearning(line.memo);
     line.memo.setHint("Memo (optional)");
     line.memo.setText(part.memo);
     line.memo.setSingleLine(true);

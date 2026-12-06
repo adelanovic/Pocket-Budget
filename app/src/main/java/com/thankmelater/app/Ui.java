@@ -185,6 +185,15 @@ final class Ui {
     s.setSwitchMinWidth(dp(c, 52));
   }
 
+  /**
+   * Asks the keyboard not to learn what is typed (payees, memos, amounts), so the words don't end
+   * up in the keyboard's suggestions or any cloud sync it does. Keyboards are expected, though
+   * not forced, to honour this.
+   */
+  static void noLearning(TextView t) {
+    t.setImeOptions(t.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+  }
+
   static View hairline(Context c) {
     View v = new View(c);
     v.setBackgroundColor(MainActivity.LINE);

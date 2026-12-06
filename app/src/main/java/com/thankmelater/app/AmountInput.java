@@ -33,6 +33,7 @@ final class AmountInput extends LinearLayout {
     heading.setPadding(0, 0, 0, dp(6));
     addView(heading);
     magnitude = new EditText(context);
+    Ui.noLearning(magnitude);
     magnitude.setId(View.generateViewId());
     heading.setLabelFor(magnitude.getId());
     magnitude.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);

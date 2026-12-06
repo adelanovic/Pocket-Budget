@@ -391,6 +391,7 @@ public final class WealthActivity extends Activity {
     l.setPadding(0, dp(12), 0, dp(6));
     form.addView(l);
     EditText e = new EditText(this);
+    Ui.noLearning(e);
     e.setId(View.generateViewId());
     l.setLabelFor(e.getId());
     e.setText(value);
