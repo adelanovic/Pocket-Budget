@@ -1663,7 +1663,9 @@ public final class MainActivity extends Activity {
     privacy.setBackground(pd);
     privacy.addView(tile(Glyph.SHIELD, SURFACE, ACCENT));
     LinearLayout pc = column();
-    pc.addView(strong("Private by design", 15, INK));
+    pc.addView(strong("What is a privacy statement?", 15, INK));
+    pc.addView(strong("Nothing collected. Nothing shared. Nothing kept anywhere but here.", 13, INK),
+        margins(-1, -2, 4, 0));
     pc.addView(
         text(
             "No account, subscription, ads, analytics, or internet permission. Automatic Android"

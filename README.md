@@ -35,7 +35,7 @@ To refresh these images, install a debug build on the dedicated `Pocket_Budget_D
 
 **[Download the latest version](https://github.com/adelanovic/thank-me-later/releases/latest)**: open that page on your Android phone, tap the `.apk` file under Assets, and allow installing from your browser if Android asks. Android 8.0 or newer. Updates install over the previous version and keep your data. Every version is listed on the [Releases page](https://github.com/adelanovic/thank-me-later/releases). To publish a new version, raise `versionCode` and `versionName` in `app/build.gradle`, commit, then run `scripts/release.ps1` (it needs the GitHub CLI signed in with `gh auth login`).
 
-The locally built, signed APK is `dist/thank-me-later-0.12.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. It has automated JVM and Android-framework tests and emulator checks, and is in daily use on a personal phone.
+The locally built, signed APK is `dist/thank-me-later-0.12.1.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. It has automated JVM and Android-framework tests and emulator checks, and is in daily use on a personal phone.
 
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
@@ -162,6 +162,8 @@ Importing a master CSV recreates referenced accounts and categories and skips ex
 **Update saved master CSV** overwrites the previously chosen file on request, if the document provider permits persistent write access. Turn on **Update it automatically when you leave the app** to refresh that file whenever the ledger has changed. Save a new master CSV if the file was moved or access was revoked. Keep dated backups separately so an accidental change is recoverable.
 
 ## Full backups and privacy
+
+> **What is a privacy statement?** Thank Me Later collects nothing, shares nothing, and keeps your data nowhere but your phone and the files you choose to save. There is no server to send it to.
 
 **Automatic snapshots** are full backups kept in the app's private storage: one each day you open the app (the last 14 days) and one before every import or restore (the last 10). **Files → Undo with a snapshot** puts everything back the way it was; your current data is saved as a new snapshot first. Snapshots disappear if the app is uninstalled or the phone is lost, so Overview reminds you when no full backup has been saved off the phone in 30 days.
 
