@@ -2,6 +2,25 @@
 
 A personal, native Android envelope-budgeting app. No YNAB account, subscription, bank connection, server, analytics, or internet permission. Transactions live in a private SQLite database on your phone. Built with Java and Android platform views; no runtime third-party libraries.
 
+## Screenshots
+
+Native Android screens with synthetic demonstration data. Light and night modes share the orange theme.
+
+<table>
+  <tr>
+    <td align="center"><strong>Overview</strong><br><img src="docs/screenshots/overview.png" width="260" alt="Overview with account totals and available budget"></td>
+    <td align="center"><strong>Budget</strong><br><img src="docs/screenshots/budget.png" width="260" alt="Budget categories with assigned, activity and available amounts"></td>
+    <td align="center"><strong>Activity</strong><br><img src="docs/screenshots/activity.png" width="260" alt="Transaction ledger with transfers, spending and clearing status"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Net worth</strong><br><img src="docs/screenshots/net-worth.png" width="260" alt="Net worth, assets, liabilities and balance history"></td>
+    <td align="center"><strong>Spending &amp; saving</strong><br><img src="docs/screenshots/spending-saving.png" width="260" alt="Flow diagram showing income, spending and savings transfers"></td>
+    <td align="center"><strong>Night mode</strong><br><img src="docs/screenshots/night-overview.png" width="260" alt="Overview in the dark theme with orange accents"></td>
+  </tr>
+</table>
+
+To refresh these images, install a debug build on the dedicated `Pocket_Budget_Design_Review` emulator at port 5582, then run `python scripts/design-check.py` and `python scripts/readme-screenshots.py`. These scripts replace only that emulator's synthetic demo data; they refuse to target the normal test phone.
+
 ## Install
 
 The locally built, signed APK is `dist/pocket-budget-0.4.0.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. This version has automated JVM and Android-framework tests and emulator checks, but has not been tested on a physical phone.

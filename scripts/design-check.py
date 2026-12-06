@@ -60,8 +60,9 @@ def main():
         db.execute('DELETE FROM accounts')
         db.execute('DELETE FROM wealth_values')
         db.execute('DELETE FROM wealth_items')
-        for name in ['Everyday checking', 'Rainy day savings', 'Travel card']:
-            db.execute('INSERT INTO accounts(name) VALUES (?)', (name,))
+        for name, subtype in [('Everyday checking', 'checking'),
+                              ('Rainy day savings', 'savings'), ('Travel card', 'credit_card')]:
+            db.execute('INSERT INTO accounts(name,subtype) VALUES (?,?)', (name, subtype))
         month = time.strftime('%Y-%m')
         rows = [
             ('opening', '01', 'Everyday checking', None, 'Opening balance', 384250),
@@ -75,6 +76,10 @@ def main():
         for id_, day, account, category, payee, amount in rows:
             db.execute('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?)',
                        (id_, f'{month}-{day}', account, category, payee, '', amount, 1, ''))
+        for id_, account, amount in [('save-out', 'Everyday checking', -50000),
+                                     ('save-in', 'Rainy day savings', 50000)]:
+            db.execute('INSERT INTO entries VALUES (?,?,?,?,?,?,?,?,?)',
+                       (id_, f'{month}-05', account, None, 'Savings transfer', '', amount, 1, 'demo-saving'))
         for category, amount in [('Housing', 180000), ('Groceries', 45000),
                                  ('Transport', 15000), ('Bills', 24000), ('Personal', 20000)]:
             db.execute('INSERT INTO allocations VALUES (?,?,?)', (month, category, amount))
