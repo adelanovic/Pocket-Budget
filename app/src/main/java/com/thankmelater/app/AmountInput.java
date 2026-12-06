@@ -39,7 +39,7 @@ final class AmountInput extends LinearLayout {
     magnitude.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
     magnitude.setSingleLine(true);
     magnitude.setTextSize(20);
-    magnitude.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+    magnitude.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
     magnitude.setFontFeatureSettings("tnum");
     magnitude.setHint("0.00");
     magnitude.setHintTextColor(MainActivity.LINE);

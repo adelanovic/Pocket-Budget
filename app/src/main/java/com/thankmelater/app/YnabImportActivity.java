@@ -239,7 +239,7 @@ public final class YnabImportActivity extends Activity {
     TextView amount = new TextView(this);
     amount.setText(Finance.decimal(cents));
     amount.setTextSize(18);
-    amount.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+    amount.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
     amount.setFontFeatureSettings("tnum");
     amount.setTextColor(cents < 0 ? MainActivity.RED : MainActivity.INK);
     amount.setMaxLines(1);

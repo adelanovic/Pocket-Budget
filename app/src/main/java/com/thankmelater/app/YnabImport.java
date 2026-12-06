@@ -176,6 +176,8 @@ public final class YnabImport {
   public static final class Allocation {
     public String month, category;
     public long amount;
+    /** Set for a Credit Card Payments row: the card whose payoff envelope receives it. */
+    public String card;
 
     public Allocation(String month, String category, long amount) {
       this.month = month;
@@ -193,6 +195,8 @@ public final class YnabImport {
     public final Set<String> categories = new TreeSet<>();
     /** Category name to its YNAB group, emoji removed. */
     public final Map<String, String> categoryGroups = new LinkedHashMap<>();
+    /** Credit cards in the budget; each gets a payoff envelope. */
+    public final Set<String> cards = new LinkedHashSet<>();
     public int transferPairs;
   }
 
@@ -234,6 +238,7 @@ public final class YnabImport {
         if (!Arrays.asList("budget", "investment", "debt", "asset").contains(kind)
             || !AccountTypes.IDS.contains(subtype))
           throw new IllegalArgumentException("Choose an account type for " + account);
+        if (kind.equals("budget") && subtype.equals("credit_card")) p.cards.add(account);
         Entry e = new Entry();
         e.account = account;
         e.accountKind = kind;
@@ -321,7 +326,20 @@ public final class YnabImport {
             throw new IllegalArgumentException("Column count differs from header.");
           String group = cell(ph, r, "Category Group", "Master Category");
           if (card(group)) {
-            skipped++;
+            String card = null;
+            for (String c : p.cards)
+              if (c.equalsIgnoreCase(cell(ph, r, "Category", "Sub Category"))) card = c;
+            if (card == null) {
+              skipped++;
+              continue;
+            }
+            String m = month(cell(ph, r, "Month"));
+            if (!seen.add(m + "/card/" + card))
+              throw new IllegalArgumentException("Duplicate category/month allocation.");
+            Allocation a =
+                new Allocation(m, card, amount(cell(ph, r, "Assigned", "Budgeted"), decimalComma));
+            a.card = card;
+            p.allocations.add(a);
             continue;
           }
           String cat = category(ph, r, p.categoryGroups);
@@ -338,8 +356,8 @@ public final class YnabImport {
       if (skipped > 0)
         p.warnings.add(
             skipped
-                + " credit-card payment allocation rows omitted: Thank Me Later counts card debt"
-                + " directly and does not reproduce YNAB payment envelopes.");
+                + " credit-card payment rows omitted: their cards aren't set to the credit card"
+                + " type.");
     } else
       p.warnings.add(
           "No monthly assignments imported. Assign money after importing, or include the"
@@ -351,9 +369,10 @@ public final class YnabImport {
             + " YNAB category groups become groups on the Plan tab, and emoji are left out of"
             + " names. Split lines remain separate entries.");
     p.warnings.add(
-        "Available balances and activity are recalculated. YNAB targets, bank connections, and"
-            + " credit-card payment automation are not migrated. Compare final account balances"
-            + " with YNAB.");
+        "Available balances and activity are recalculated. Each credit card gets a payoff"
+            + " envelope with its starting balance and its Credit Card Payments assignments; card"
+            + " spending is not moved into it automatically. YNAB targets and bank connections are"
+            + " not migrated. Compare final account balances with YNAB.");
     return p;
   }
 
@@ -376,6 +395,7 @@ public final class YnabImport {
       for (String name : db.names("categories")) known.put(name.toLowerCase(Locale.ROOT), name);
       Set<String> seen = new HashSet<>();
       for (Allocation a : p.allocations) {
+        if (a.card != null) continue; // goes to the card's new envelope
         String clean = BudgetDb.cleanName(a.category);
         String category = known.getOrDefault(clean.toLowerCase(Locale.ROOT), clean);
         if (!seen.add(a.month + "/" + category.toLowerCase(Locale.ROOT)))
@@ -394,9 +414,15 @@ public final class YnabImport {
                   + ". Import without monthly assignments to preserve it.");
       }
       db.importEntries(p.entries, true);
+      Map<String, String> envelopes = new HashMap<>();
+      for (String card : p.cards) envelopes.put(card, db.addEnvelope(card));
       Map<String, String> existing = new HashMap<>();
       for (String name : db.names("categories")) existing.put(name.toLowerCase(Locale.ROOT), name);
       for (Allocation a : p.allocations) {
+        if (a.card != null) {
+          db.allocate(a.month, envelopes.get(a.card), a.amount);
+          continue;
+        }
         String clean = BudgetDb.cleanName(a.category);
         String category = existing.get(clean.toLowerCase(Locale.ROOT));
         if (category == null) {

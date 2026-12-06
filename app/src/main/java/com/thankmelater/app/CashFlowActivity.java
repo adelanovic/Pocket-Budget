@@ -157,7 +157,7 @@ public final class CashFlowActivity extends Activity {
 
   private TextView figure(String value, int size, int color) {
     TextView t = text(value, size, color, false);
-    t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     t.setFontFeatureSettings("tnum");
     t.setMaxLines(1);
     t.setHorizontallyScrolling(false);

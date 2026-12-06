@@ -10,7 +10,7 @@ import org.json.*;
 
 public final class BudgetDb extends SQLiteOpenHelper {
   public BudgetDb(Context context) {
-    super(context, "pocket-budget.db", null, 7);
+    super(context, "pocket-budget.db", null, 8);
   }
 
   @Override
@@ -23,7 +23,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     db.execSQL(
         "CREATE TABLE accounts(name TEXT PRIMARY KEY NOT NULL,kind TEXT NOT NULL DEFAULT"
             + " 'budget',subtype TEXT NOT NULL DEFAULT 'unspecified',position INTEGER NOT NULL DEFAULT"
-            + " 0)");
+            + " 0,envelope TEXT NOT NULL DEFAULT '')");
     db.execSQL(
         "CREATE TABLE categories(name TEXT PRIMARY KEY NOT NULL,grp TEXT NOT NULL DEFAULT '')");
     db.execSQL(
@@ -63,6 +63,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
       db.execSQL("ALTER TABLE categories ADD COLUMN grp TEXT NOT NULL DEFAULT ''");
       splitGroupNames(db);
     }
+    if (oldVersion < 8 && !hasColumn(db, "accounts", "envelope"))
+      db.execSQL("ALTER TABLE accounts ADD COLUMN envelope TEXT NOT NULL DEFAULT ''");
   }
 
   private static void createRecurring(SQLiteDatabase db) {
@@ -71,6 +73,13 @@ public final class BudgetDb extends SQLiteOpenHelper {
             + " NOT NULL DEFAULT '',payee TEXT NOT NULL,memo TEXT NOT NULL DEFAULT '',amount"
             + " INTEGER NOT NULL,every TEXT NOT NULL,start TEXT NOT NULL,posted INTEGER NOT NULL"
             + " DEFAULT 0)");
+  }
+
+  private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
+    try (Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+      while (c.moveToNext()) if (c.getString(1).equals(column)) return true;
+    }
+    return false;
   }
 
   /**
@@ -240,6 +249,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
                 + " name=?",
             new Object[] {oldName, newName});
         accountKind(newName, accountKind(oldName));
+        sql.execSQL(
+            "UPDATE accounts SET envelope=(SELECT envelope FROM accounts WHERE name=?) WHERE"
+                + " name=?",
+            new Object[] {oldName, newName});
         accountSubtype(newName, accountSubtype(oldName));
         sql.execSQL(
             "UPDATE entries SET account=? WHERE account=?", new Object[] {newName, oldName});
@@ -261,6 +274,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
             "UPDATE allocations SET category=? WHERE category=?", new Object[] {newName, oldName});
         sql.execSQL(
             "UPDATE recurring SET category=? WHERE category=?", new Object[] {newName, oldName});
+        sql.execSQL(
+            "UPDATE accounts SET envelope=? WHERE envelope=?", new Object[] {newName, oldName});
       }
       sql.delete(table, "name=?", new String[] {oldName});
       sql.setTransactionSuccessful();
@@ -332,6 +347,69 @@ public final class BudgetDb extends SQLiteOpenHelper {
         .execSQL("UPDATE accounts SET kind=? WHERE name=?", new Object[] {kind, name});
   }
 
+  /** Payoff envelope for a card or debt account, or "" if it has none. */
+  public String envelope(String account) {
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery("SELECT envelope FROM accounts WHERE name=?", new String[] {account})) {
+      return c.moveToFirst() ? c.getString(0) : "";
+    }
+  }
+
+  private static boolean openingBalance(String payee) {
+    return payee.equalsIgnoreCase("Opening balance") || payee.equalsIgnoreCase("Starting Balance");
+  }
+
+  /**
+   * Creates a payoff envelope for a credit card or debt: a category named after the account in the
+   * "Credit Card Payments" or "Debt Payments" group. For a card in the budget, its opening debt
+   * moves into the envelope, so the envelope shows what still needs covering instead of the debt
+   * lowering Ready to assign. Returns the envelope's name.
+   */
+  public String addEnvelope(String account) {
+    if (!envelope(account).isEmpty())
+      throw new IllegalArgumentException(account + " already has a payoff envelope.");
+    boolean budget = accountKind(account).equals("budget");
+    String name = account;
+    for (String c : names("categories"))
+      if (c.equalsIgnoreCase(name)) name = account + " payment";
+    for (String c : names("categories"))
+      if (c.equalsIgnoreCase(name))
+        throw new IllegalArgumentException("Rename the category " + c + " first.");
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      addName(sql, "categories", cleanName(name));
+      categoryGroup(name, budget ? "Credit Card Payments" : "Debt Payments");
+      sql.execSQL("UPDATE accounts SET envelope=? WHERE name=?", new Object[] {name, account});
+      if (budget)
+        for (Entry e : entries())
+          if (e.account.equals(account)
+              && e.category.isEmpty()
+              && e.transfer.isEmpty()
+              && e.split.isEmpty()
+              && e.amount < 0
+              && openingBalance(e.payee)) {
+            e.category = name;
+            sql.execSQL("UPDATE entries SET category=? WHERE id=?", new Object[] {name, e.id});
+          }
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
+    return name;
+  }
+
+  /**
+   * The category for the budget side of a transfer: a payment from the budget to a tracked debt
+   * with an envelope is paid from that envelope. Payments between budget accounts stay neutral.
+   */
+  public String transferCategory(String from, String to) {
+    return accountKind(from).equals("budget") && !accountKind(to).equals("budget")
+        ? envelope(to)
+        : "";
+  }
+
   public void currency(String code) {
     Currency currency = Currency.getInstance(code);
     if (currency.getDefaultFractionDigits() != 2)
@@ -385,12 +463,24 @@ public final class BudgetDb extends SQLiteOpenHelper {
     return list;
   }
 
+  private static boolean debtEnvelope(SQLiteDatabase db, Entry e) {
+    if (e.amount >= 0) return false;
+    try (Cursor c =
+        db.rawQuery(
+            "SELECT COUNT(*) FROM accounts WHERE envelope=? AND kind<>'budget'",
+            new String[] {e.category})) {
+      c.moveToFirst();
+      return c.getLong(0) > 0;
+    }
+  }
+
   private void put(SQLiteDatabase db, Entry e) {
     Finance.date(e.date, "uuuu-MM-dd");
     Finance.cents(Finance.decimal(e.amount), false);
     if (e.id.trim().isEmpty() || e.account.trim().isEmpty() || e.payee.trim().isEmpty())
       throw new IllegalArgumentException("Account and payee are required.");
-    if (!e.transfer.isEmpty() && !e.category.isEmpty())
+    // The one categorized transfer: a payment out of the budget into a tracked debt's envelope.
+    if (!e.transfer.isEmpty() && !e.category.isEmpty() && !debtEnvelope(db, e))
       throw new IllegalArgumentException("Transfers cannot have a category.");
     if (!e.transfer.isEmpty() && !e.split.isEmpty())
       throw new IllegalArgumentException("Transfers cannot be split.");
@@ -554,6 +644,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
         e.amount = outgoing ? -amount : amount;
         e.date = date;
         e.payee = outgoing ? "Transfer to " + to : "Transfer from " + from;
+        e.category = outgoing ? transferCategory(from, to) : "";
       }
       sql.delete("entries", "transfer=?", new String[] {transferId});
       for (Entry e : pair) put(sql, e);
@@ -829,7 +920,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject();
     // The format tag predates the rename and stays, so every backup ever saved still restores.
     root.put("format", "pocket-budget");
-    root.put("version", 7);
+    root.put("version", 8);
     root.put("currency", currency());
     root.put("accounts", new JSONArray(names("accounts")));
     JSONObject accountKinds = new JSONObject();
@@ -838,6 +929,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject subtypes = new JSONObject();
     for (String account : names("accounts")) subtypes.put(account, accountSubtype(account));
     root.put("account_subtypes", subtypes);
+    JSONObject envelopes = new JSONObject();
+    for (String account : names("accounts"))
+      if (!envelope(account).isEmpty()) envelopes.put(account, envelope(account));
+    root.put("account_envelopes", envelopes);
     root.put("categories", new JSONArray(names("categories")));
     JSONObject groups = new JSONObject();
     for (Map.Entry<String, String> g : categoryGroups().entrySet())
@@ -894,7 +989,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject(json);
     if (!root.getString("format").equals("pocket-budget")
         || root.getInt("version") < 1
-        || root.getInt("version") > 7)
+        || root.getInt("version") > 8)
       throw new IllegalArgumentException("Unsupported backup format.");
     SQLiteDatabase db = getWritableDatabase();
     db.beginTransaction();
@@ -916,6 +1011,15 @@ public final class BudgetDb extends SQLiteOpenHelper {
         for (Iterator<String> it = groups.keys(); it.hasNext(); ) {
           String category = it.next();
           categoryGroup(category, groups.getString(category));
+        }
+      JSONObject envelopes = root.optJSONObject("account_envelopes");
+      if (envelopes != null)
+        for (Iterator<String> it = envelopes.keys(); it.hasNext(); ) {
+          String account = it.next(), envelope = envelopes.getString(account);
+          if (!names("accounts").contains(account) || !names("categories").contains(envelope))
+            throw new IllegalArgumentException("Backup links an envelope that doesn't exist.");
+          db.execSQL(
+              "UPDATE accounts SET envelope=? WHERE name=?", new Object[] {envelope, account});
         }
       if (root.getInt("version") >= 3)
         for (String account : names("accounts"))

@@ -177,6 +177,28 @@ public class YnabImportTest {
   }
 
   @Test
+  public void creditCardsGetAPayoffEnvelopeWithTheirPlanAmounts() {
+    Map<String, String> k = kinds();
+    k.put("Visa", "budget/credit_card");
+    YnabImport.Sources s = new YnabImport.Sources();
+    s.addText(
+        HEADER
+            + "Checking,,01/01/2025,Starting Balance,Inflow,Ready to Assign,,0,1000,Cleared\n"
+            + "Visa,,01/01/2025,Starting Balance,Inflow,Ready to Assign,,300,0,Cleared\n");
+    s.addText(
+        "Month,Category Group,Category,Assigned,Activity,Available\n"
+            + "Jan 2025,Credit Card Payments,Visa,120,0,120\n");
+    YnabImport.Preview p = YnabImport.preview(s, "M/d/uuuu", false, k, true);
+    assertEquals(Collections.emptyList(), p.errors);
+    YnabImport.commit(db, p);
+    assertEquals("Visa", db.envelope("Visa"));
+    assertEquals("Credit Card Payments", db.categoryGroups().get("Visa"));
+    assertEquals(12000, db.assigned("2025-01", "Visa"));
+    assertEquals(-18000, db.available("2025-01", "Visa"));
+    assertEquals(88000, db.ready("2025-01"));
+  }
+
+  @Test
   public void groupsBecomeRealGroupsWithoutEmoji() {
     String register =
         HEADER

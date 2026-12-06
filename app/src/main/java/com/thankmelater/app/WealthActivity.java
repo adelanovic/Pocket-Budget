@@ -162,7 +162,7 @@ public final class WealthActivity extends Activity {
     hero.setPadding(dp(20), dp(20), dp(20), dp(18));
     hero.addView(Ui.eyebrow(this, "Total net worth  ·  " + db.currency(), MainActivity.ON_DARK));
     TextView netFigure = text(money(now.net()), 36, Color.WHITE, true);
-    netFigure.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    netFigure.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     netFigure.setLetterSpacing(-0.025f);
     netFigure.setMaxLines(1);
     netFigure.setAutoSizeTextTypeUniformWithConfiguration(
@@ -298,7 +298,7 @@ public final class WealthActivity extends Activity {
                 24,
                 net < 0 ? RED : INK,
                 true);
-        netText.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        netText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         netText.setMaxLines(1);
         netText.setAutoSizeTextTypeUniformWithConfiguration(
             10, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
@@ -330,7 +330,7 @@ public final class WealthActivity extends Activity {
     l.setPadding(0, 0, 0, 0);
     c.addView(l);
     TextView v = text(value, 18, color, true);
-    v.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     v.setPadding(0, dp(2), 0, 0);
     v.setMaxLines(1);
     v.setAutoSizeTextTypeUniformWithConfiguration(

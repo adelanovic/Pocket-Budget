@@ -114,10 +114,13 @@ final class CashFlowData {
     }
   }
 
-  /** Starting balances are moved to their own source: they are not earned this month. */
+  /**
+   * Starting balances are moved to their own source: they are not earned this month. A card's
+   * opening debt still counts as one after it moves into a payoff envelope.
+   */
   static boolean openingEntry(Entry e, Map<String, String> firstDateByAccount) {
     return e.transfer.isEmpty()
-        && e.category.isEmpty()
+        && e.split.isEmpty()
         && e.date.equals(firstDateByAccount.get(e.account))
         && e.payee.trim().matches("(?i)(starting|opening)\\s+balance.*");
   }
@@ -179,11 +182,11 @@ final class CashFlowData {
           if (e.amount < 0) r.toTracking = Math.addExact(r.toTracking, -e.amount);
           else r.fromTracking = Math.addExact(r.fromTracking, e.amount);
         }
-      } else if (!e.category.isEmpty()) {
-        categoryNet.merge(e.category, e.amount, Math::addExact);
       } else if (openingEntry(e, firstDate)) {
         r.opening = Math.addExact(r.opening, e.amount); // may be negative (overdrawn card)
         r.openingCount++;
+      } else if (!e.category.isEmpty()) {
+        categoryNet.merge(e.category, e.amount, Math::addExact);
       } else if (e.amount > 0) {
         r.income = Math.addExact(r.income, e.amount);
         r.incomeCount++;

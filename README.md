@@ -4,7 +4,7 @@ A personal, native Android envelope-budgeting app. No account, subscription, ban
 
 **What it does**
 
-- Envelope budgeting: assign every dollar to a category each month; leftovers and overspending carry forward. Move money between categories or cover overspending in one step. Categories can sit in groups such as Needs, Wants and Bills.
+- Envelope budgeting: assign every dollar to a category each month; leftovers and overspending carry forward. Move money between categories or cover overspending in one step. Categories can sit in groups such as Needs, Wants and Bills. Credit cards and loans can have a payoff envelope for paying down what you owe.
 - Accounts grouped by type (checking, savings, credit card, cash, loan, mortgage, investment, other), in any order you like. Investments, loans and mortgages can be tracked outside the budget so they don't count toward Ready to assign.
 - Transactions with payee memory, split transactions across categories, transfers between accounts, recurring bills and paychecks, and reconciling against your bank balance.
 - Imports from your bank's CSV files (with saved column settings per bank) and a one-time import from YNAB.
@@ -67,12 +67,14 @@ Accounts are grouped by type: checking, savings, credit card, loan, mortgage, ca
 2. In **Files**, set your currency if needed. The default is USD; this version uses one currency with two decimal places. Changing the label does not convert amounts.
 3. Add transactions manually, or import your institution's CSV. For manual entries, type the amount without a sign and use the switch: **Negative · money out** (red) or **Positive · money in** (green). Editing keeps the original direction. Leave income unassigned. Categorized positive amounts act as refunds to that category. CSV imports still interpret signs using the selected column mapping.
 4. In **Budget**, tap a category to set its total assigned amount for the selected month. Unspent balances and overspending carry forward. Negative assignments return money to the unassigned pool.
-5. Use **Transfer** for movement between your accounts. Both entries are saved together and cancel in your total balance. Credit-card payments can be recorded this way. Credit cards have no separate payment category.
+5. Use **Transfer** for movement between your accounts. Both entries are saved together and cancel in your total balance. Credit-card payments can be recorded this way. To set money aside for card debt you already had, add a payoff envelope (below).
 6. Tap a transaction to edit, toggle its cleared status, or delete it. Choose **Edit transfer** to change a transfer's accounts, amount or date together while keeping its IDs, notes and cleared status. Transfers can be cleared individually or deleted as a pair.
 
 ### Manage and find your records
 
 - Tap an account in **Overview** to **Rename account**, edit its type, view its transactions, or add a transaction with that account already selected. Renaming preserves balances, history, transfer links and savings selection. Names cannot duplicate another name ignoring letter case.
+- Each account type heading on Overview shows the combined balance of its accounts.
+- **Payoff envelopes:** tap a credit card, loan or mortgage and choose **Add payoff envelope**. A card's envelope goes under **Credit Card Payments** and takes the card's opening balance, so it shows the debt still to cover (in red) instead of that debt lowering Ready to assign. Assign money to it, or use **Cover overspending**, until it reaches zero; new card purchases still come from the categories you buy with. A tracked loan or mortgage gets an envelope under **Debt Payments**: assign each month's payment to it, and transfers from a budget account to that loan are paid from the envelope.
 - Tap **Reorder accounts** below the account list in **Overview** to move accounts up or down. Accounts stay grouped by type, and you can move whole type groups too. The order also applies to account pickers and is saved in JSON backups.
 - Tap a category in **Budget** to set its assigned amount, **move money** to another category, view that month's transactions, rename it, or **change its group**. Grouped categories appear under their group's name on the Budget tab, with the group's total available. Choose a group when adding a category, or leave it empty. An overspent category also offers **Cover overspending**, which takes the shortfall from the category you choose. Renaming keeps all historical transactions and monthly assignments.
 - Tap an account and choose **Reconcile with bank balance**. Enter the balance your bank shows. If it matches the cleared balance you're done; if it matches once uncleared transactions are included, they are marked cleared; otherwise you can look further or add a dated, cleared **Reconciliation adjustment**. Future-dated transactions are left out.
@@ -123,7 +125,7 @@ Thank Me Later is not affiliated with YNAB; this import reads YNAB's own export 
 
 Use **Files → Import from YNAB**. Select the complete export ZIP, or select the Register and Plan/Budget CSV or TSV files together in Android's file picker. The register is required; the plan is optional. Files are read locally. No login is requested.
 
-Choose the export's date and decimal formats, then set each account's type: checking, savings, credit card, cash or other budget account, or a tracked loan, mortgage, investment or other asset. The export does not supply types, so each is first guessed from the account's name (for example "Visa" → credit card, "Roth IRA" → investment). Review transaction counts, ending balances, and warnings before importing. The importer preserves account names, category groups (as real groups, with emoji left out of group and category names), memos, flags as notes, clearing status, starting balances, individual split lines, and paired transfers. Monthly Assigned/Budgeted amounts can be imported from the plan file. Tracking contributions retain their spending category on the budget side.
+Choose the export's date and decimal formats, then set each account's type: checking, savings, credit card, cash or other budget account, or a tracked loan, mortgage, investment or other asset. The export does not supply types, so each is first guessed from the account's name (for example "Visa" → credit card, "Roth IRA" → investment). Review transaction counts, ending balances, and warnings before importing. The importer preserves account names, category groups (as real groups, with emoji left out of group and category names), memos, flags as notes, clearing status, starting balances, individual split lines, and paired transfers. Monthly Assigned/Budgeted amounts can be imported from the plan file. Each account set to **credit card** gets a payoff envelope holding its starting balance and its Credit Card Payments assignments. Tracking contributions retain their spending category on the budget side.
 
 This is a one-time migration into new accounts. Existing account names and conflicting monthly assignments block the import; errors roll back the entire migration. Export all accounts and full history so both sides of transfers are present. Unmatched transfers and split-summary rows block saving. Targets, credit-card payment envelopes, and the export's calculated Available/Activity columns are not migrated. Thank Me Later recalculates balances using its own simpler rules, so compare results before relying on them. Closed empty accounts cannot be reconstructed from transaction rows alone.
 
@@ -205,7 +207,7 @@ Not included:
 - **Multiple currencies.** One currency per budget, with two decimal places.
 - **Category goals.** There are no targets or goals per category.
 - **Deleting or archiving accounts and categories.** Both can be renamed (and accounts reordered), but not removed or hidden.
-- **Credit-card payment categories.** Card payments are ordinary transfers.
+- **Automatic credit-card payment funding.** Unlike YNAB, card purchases don't move money into the card's payoff envelope; the envelope covers debt you started with.
 - **Automatic investment or property values.** Net worth holdings are valued by hand.
 
 Data exists only on the device and in exports you explicitly save.

@@ -289,6 +289,62 @@ public class BudgetDbTest {
     assertEquals("", db.categoryGroups().get("Bills"));
   }
 
+  private Entry opening(String account, long amount) {
+    Entry e = entry("2026-01-01", amount, "");
+    e.account = account;
+    e.payee = "Opening balance";
+    return e;
+  }
+
+  @Test
+  public void cardEnvelopeHoldsTheOpeningDebtInsteadOfReadyToAssign() throws Exception {
+    db.addName("accounts", "Visa");
+    db.accountSubtype("Visa", "credit_card");
+    db.importEntries(List.of(opening("Checking", 300000), opening("Visa", -100000)), false);
+    assertEquals(200000, db.ready("2026-01"));
+    assertEquals("Visa", db.addEnvelope("Visa"));
+    assertEquals("Credit Card Payments", db.categoryGroups().get("Visa"));
+    assertEquals(-100000, db.available("2026-01", "Visa"));
+    assertEquals(300000, db.ready("2026-01"));
+    db.allocate("2026-01", "Visa", 100000);
+    assertEquals(0, db.available("2026-01", "Visa"));
+    assertEquals(200000, db.ready("2026-01"));
+    assertThrows(IllegalArgumentException.class, () -> db.addEnvelope("Visa"));
+    // Renames keep the link, and so does a backup.
+    db.rename("accounts", "Visa", "Chase Visa");
+    assertEquals("Visa", db.envelope("Chase Visa"));
+    db.rename("categories", "Visa", "Visa payoff");
+    assertEquals("Visa payoff", db.envelope("Chase Visa"));
+    db.restore(db.backup());
+    assertEquals("Visa payoff", db.envelope("Chase Visa"));
+    assertEquals(200000, db.ready("2026-01"));
+  }
+
+  @Test
+  public void debtEnvelopePaysTransfersToATrackedLoan() {
+    db.addName("accounts", "Car loan");
+    db.accountSubtype("Car loan", "loan");
+    db.accountKind("Car loan", "debt");
+    db.addName("categories", "Car loan"); // taken, so the envelope gets another name
+    db.importEntries(List.of(opening("Checking", 300000), opening("Car loan", -900000)), false);
+    String envelope = db.addEnvelope("Car loan");
+    assertEquals("Car loan payment", envelope);
+    assertEquals("Debt Payments", db.categoryGroups().get(envelope));
+    assertEquals(0, db.available("2026-01", envelope));
+    db.allocate("2026-01", envelope, 30000);
+    assertEquals(270000, db.ready("2026-01"));
+    assertEquals(envelope, db.transferCategory("Checking", "Car loan"));
+    assertEquals("", db.transferCategory("Car loan", "Checking"));
+    Entry out = entry("2026-01-15", -30000, envelope), in = entry("2026-01-15", 30000, "");
+    in.account = "Car loan";
+    out.transfer = in.transfer = "pay";
+    db.importEntries(List.of(out, in), false);
+    assertEquals(0, db.available("2026-01", envelope));
+    assertEquals(270000, db.ready("2026-01"));
+    db.editTransfer("pay", "Checking", "Car loan", "2026-01-16", 25000);
+    assertEquals(5000, db.available("2026-01", envelope));
+  }
+
   @Test
   public void importReusesNamesThatDifferOnlyByCase() {
     assertTrue(db.names("categories").contains("Groceries"));

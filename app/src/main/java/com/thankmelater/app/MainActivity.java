@@ -394,7 +394,7 @@ public final class MainActivity extends Activity {
   /** Tabular, tight-tracked numerals for money. */
   private TextView figure(String value, int size, int color) {
     TextView t = text(value, size, color);
-    t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     t.setFontFeatureSettings("tnum");
     t.setLetterSpacing(size >= 24 ? -0.025f : -0.01f);
     t.setMaxLines(1);
@@ -1040,19 +1040,29 @@ public final class MainActivity extends Activity {
               MUTED));
       weighted(empty, col);
     }
-    String previousType = null;
+    Map<String, Long> balances = new HashMap<>(), typeTotals = new HashMap<>();
     for (String account : accounts) {
-      String subtype = db.accountSubtype(account);
-      if (!subtype.equals(previousType)) {
-        LinearLayout heading = item(list, null);
-        heading.addView(eyebrow(AccountTypes.label(subtype), MUTED));
-        previousType = subtype;
-      }
       long balance =
           db.scalar(
               "SELECT COALESCE(SUM(amount),0) FROM entries WHERE account=? AND date<=?",
               account,
               today);
+      balances.put(account, balance);
+      typeTotals.merge(db.accountSubtype(account), balance, Long::sum);
+    }
+    String previousType = null;
+    for (String account : accounts) {
+      String subtype = db.accountSubtype(account);
+      if (!subtype.equals(previousType)) {
+        LinearLayout heading = item(list, null);
+        weighted(heading, eyebrow(AccountTypes.label(subtype), MUTED));
+        long total = typeTotals.get(subtype);
+        TextView sum = figure(money(total), 13, MUTED);
+        sum.setContentDescription(AccountTypes.label(subtype) + " total " + money(total));
+        heading.addView(sum);
+        previousType = subtype;
+      }
+      long balance = balances.get(account);
       LinearLayout r = item(list, () -> accountActions(account));
       r.addView(monogram(account));
       LinearLayout accountLabel = column();
@@ -2004,17 +2014,30 @@ public final class MainActivity extends Activity {
   }
 
   private void accountActions(String account) {
+    List<String> options =
+        new ArrayList<>(
+            Arrays.asList(
+                "View transactions",
+                "Reconcile with bank balance",
+                "Add transaction",
+                "Rename account",
+                "Edit account type"));
+    String subtype = db.accountSubtype(account);
+    boolean owes =
+        subtype.equals("credit_card")
+            || subtype.equals("loan")
+            || subtype.equals("mortgage")
+            || db.accountKind(account).equals("debt");
+    if (owes && db.envelope(account).isEmpty()) options.add("Add payoff envelope");
     new AlertDialog.Builder(this)
         .setTitle(account)
         .setItems(
-            new String[] {
-              "View transactions",
-              "Reconcile with bank balance",
-              "Add transaction",
-              "Rename account",
-              "Edit account type"
-            },
+            options.toArray(new String[0]),
             (d, which) -> {
+              if (which == 5) {
+                payoffEnvelope(account);
+                return;
+              }
               if (which == 0) {
                 search = "";
                 searchDraft = null;
@@ -2030,6 +2053,34 @@ public final class MainActivity extends Activity {
               else editAccountType(account);
             })
         .show();
+  }
+
+  private void payoffEnvelope(String account) {
+    boolean budget = db.accountKind(account).equals("budget");
+    LinearLayout form = column();
+    form.addView(
+        text(
+            budget
+                ? "Adds a " + account + " category under Credit Card Payments. The card's opening"
+                    + " balance moves into it, so it shows the debt you still need to cover"
+                    + " instead of lowering Ready to assign. Assign money to it, or use Cover"
+                    + " overspending, until it reaches zero. New card spending still comes from"
+                    + " the categories you buy with."
+                : "Adds a " + account + " category under Debt Payments. Assign each month's"
+                    + " payment to it. Transfers from your budget to " + account + " are paid"
+                    + " from this envelope.",
+            14,
+            MUTED));
+    dialog(
+        "Payoff envelope",
+        form,
+        "Add",
+        () -> {
+          String name = db.addEnvelope(account);
+          tab = 1;
+          render();
+          notice("Added " + name + ".");
+        });
   }
 
   private void reconcile(String account) {
@@ -2854,6 +2905,7 @@ public final class MainActivity extends Activity {
           a.payee = "Transfer to " + b.account;
           b.payee = "Transfer from " + a.account;
           a.transfer = b.transfer = UUID.randomUUID().toString();
+          a.category = db.transferCategory(a.account, b.account);
           db.importEntries(Arrays.asList(a, b), false);
           render();
         });
