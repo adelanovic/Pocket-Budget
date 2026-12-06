@@ -27,8 +27,6 @@ Every version is published on the [Releases page](https://github.com/adelanovic/
 
 The locally built, signed APK is `dist/thank-me-later-0.11.3.apk`. Copy it to your phone, open it, and allow installation from that file manager if Android asks. Android 8.0 or newer is required. It has automated JVM and Android-framework tests and emulator checks, and is in daily use on a personal phone.
 
-**Coming from Pocket Budget?** The app was renamed and has a new app ID (`com.thankmelater.app`), so it installs alongside the old one instead of replacing it. In Pocket Budget, choose **Files → Save full backup**. Then open Thank Me Later, choose **Restore a backup** and pick that file. Check your accounts, then uninstall Pocket Budget. Recurring rules and app lock are new, so there is nothing else to move.
-
 The release signing key is kept outside the repository at `%USERPROFILE%\.pocket-budget\personal-release.p12`, alongside `signing.properties`. Back up both privately: future updates must use this same key. Do not commit or share either file. Back up your budget before installing updates. Uninstalling the app erases its private database.
 
 ## Test on this Windows computer
