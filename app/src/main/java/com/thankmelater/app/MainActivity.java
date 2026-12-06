@@ -2043,11 +2043,28 @@ public final class MainActivity extends Activity {
             Arrays.asList(
                 "Budget account", "Tracking investment", "Tracking debt", "Tracking asset"),
             kinds.indexOf(db.accountKind(account)));
+    // Picking a type moves budget treatment to that type's usual setting, so an investment stops
+    // counting toward Ready to assign. The owner can still choose otherwise afterwards.
+    int startType = type.getSelectedItemPosition();
+    type.setOnItemSelectedListener(
+        new android.widget.AdapterView.OnItemSelectedListener() {
+          @Override
+          public void onItemSelected(
+              android.widget.AdapterView<?> parent, View view, int position, long id) {
+            if (position == startType) return;
+            treatment.setSelection(
+                kinds.indexOf(AccountTypes.defaultKind(AccountTypes.IDS.get(position))));
+          }
+
+          @Override
+          public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
     form.addView(
         text(
             "Checking, savings, cash and credit cards normally belong in your budget. Loans,"
-                + " mortgages and investments normally use tracking. Changing budget treatment"
-                + " recalculates available money and spending reports.",
+                + " mortgages and investments normally use tracking: they count toward net worth"
+                + " but not Ready to assign. Changing budget treatment recalculates available"
+                + " money and spending reports.",
             14,
             MUTED));
     dialog(
