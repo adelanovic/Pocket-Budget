@@ -361,6 +361,44 @@ public class BudgetDbTest {
     assertEquals(5000, db.available("2026-01", envelope));
   }
 
+  private void loanWithEnvelopePayment() {
+    db.addName("accounts", "Car loan");
+    db.accountSubtype("Car loan", "loan");
+    db.accountKind("Car loan", "debt");
+    db.importEntries(List.of(opening("Checking", 300000), opening("Car loan", -900000)), false);
+    db.addEnvelope("Car loan");
+    Entry out = entry("2026-01-15", -30000, "Car loan"), in = entry("2026-01-15", 30000, "");
+    in.account = "Car loan";
+    out.transfer = in.transfer = "pay";
+    db.importEntries(List.of(out, in), false);
+  }
+
+  @Test
+  public void movingADebtIntoTheBudgetKeepsBackupsRestorable() throws Exception {
+    loanWithEnvelopePayment();
+    db.accountKind("Car loan", "budget");
+    for (Entry e : db.entries()) if (!e.transfer.isEmpty()) assertEquals("", e.category);
+    db.restore(db.backup());
+    assertEquals(2, db.scalar("SELECT COUNT(*) FROM entries WHERE transfer='pay'"));
+  }
+
+  @Test
+  public void masterCsvOfALoanPaymentImportsIntoAFreshBudget() throws Exception {
+    loanWithEnvelopePayment();
+    String csv = db.masterCsv();
+    db.close();
+    RuntimeEnvironment.getApplication().deleteDatabase("pocket-budget.db");
+    db = new BudgetDb(RuntimeEnvironment.getApplication());
+    CsvImport.Preview p =
+        CsvImport.preview(Finance.parseCsv(csv, ','), new CsvImport.Mapping(), List.of());
+    assertEquals(Collections.emptyList(), p.errors);
+    db.importEntries(p.entries, true);
+    assertEquals("Car loan", db.envelope("Car loan"));
+    assertEquals(-30000, db.activity("2026-01", "Car loan"));
+    db.restore(db.backup());
+    assertEquals("Car loan", db.envelope("Car loan"));
+  }
+
   @Test
   public void importReusesNamesThatDifferOnlyByCase() {
     assertTrue(db.names("categories").contains("Groceries"));

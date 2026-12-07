@@ -343,8 +343,25 @@ public final class BudgetDb extends SQLiteOpenHelper {
   public void accountKind(String name, String kind) {
     if (!Arrays.asList("budget", "investment", "debt", "asset").contains(kind))
       throw new IllegalArgumentException("Invalid account type");
-    getWritableDatabase()
-        .execSQL("UPDATE accounts SET kind=? WHERE name=?", new Object[] {kind, name});
+    SQLiteDatabase sql = getWritableDatabase();
+    sql.beginTransaction();
+    try {
+      sql.execSQL("UPDATE accounts SET kind=? WHERE name=?", new Object[] {kind, name});
+      // Only a payment from the budget into a tracked debt carries a category. Keep that true
+      // when an account moves in or out of the budget, so backups and CSVs always load again.
+      if (kind.equals("budget"))
+        sql.execSQL(
+            "UPDATE entries SET category=NULL WHERE amount<0 AND transfer<>'' AND transfer IN"
+                + " (SELECT transfer FROM entries WHERE account=? AND amount>0 AND transfer<>'')",
+            new Object[] {name});
+      else
+        sql.execSQL(
+            "UPDATE entries SET category=NULL WHERE account=? AND transfer<>''",
+            new Object[] {name});
+      sql.setTransactionSuccessful();
+    } finally {
+      sql.endTransaction();
+    }
   }
 
   /** Payoff envelope for a card or debt account, or "" if it has none. */
@@ -533,6 +550,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
           categories = canonicalNames("categories");
       for (Entry e : entries) {
         if (createNames) {
+          if (e.category == null) e.category = "";
           e.account = cleanName(e.account);
           e.category = e.category == null ? "" : e.category.trim();
           if (!e.category.isEmpty()) e.category = cleanName(e.category);
@@ -553,14 +571,38 @@ public final class BudgetDb extends SQLiteOpenHelper {
             }
           }
         }
-        put(db, e);
       }
+      if (createNames) linkEnvelopes(db, entries);
+      for (Entry e : entries) put(db, e);
       List<Entry> all = entries();
       validateTransfers(all);
       validateSplits(all);
       db.setTransactionSuccessful();
     } finally {
       db.endTransaction();
+    }
+  }
+
+  /**
+   * A master CSV keeps a loan payment's envelope category but not which account owns the
+   * envelope. Restore that link from the payment itself: the category becomes the envelope of the
+   * tracked debt it paid, when that debt has none yet.
+   */
+  private void linkEnvelopes(SQLiteDatabase db, List<Entry> entries) {
+    Map<String, List<Entry>> pairs = new HashMap<>();
+    for (Entry e : entries)
+      if (!e.transfer.isEmpty()) pairs.computeIfAbsent(e.transfer, k -> new ArrayList<>()).add(e);
+    for (List<Entry> pair : pairs.values()) {
+      if (pair.size() != 2) continue;
+      Entry out = pair.get(0).amount < 0 ? pair.get(0) : pair.get(1);
+      Entry in = out == pair.get(0) ? pair.get(1) : pair.get(0);
+      if (out.category.isEmpty() || in.amount <= 0 || debtEnvelope(db, out)) continue;
+      if (accountKind(out.account).equals("budget")
+          && !accountKind(in.account).equals("budget")
+          && envelope(in.account).isEmpty()
+          && scalar("SELECT COUNT(*) FROM accounts WHERE envelope=?", out.category) == 0)
+        db.execSQL(
+            "UPDATE accounts SET envelope=? WHERE name=?", new Object[] {out.category, in.account});
     }
   }
 
@@ -1055,6 +1097,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
         e.cleared = r.getBoolean("cleared");
         e.transfer = r.getString("transfer");
         e.split = r.optString("split", "");
+        // A backup from 0.14.0–0.14.2 can hold a payment category that no longer applies (its
+        // debt moved into the budget). Drop just that category rather than refuse the backup.
+        if (!e.transfer.isEmpty() && !e.category.isEmpty() && !debtEnvelope(db, e))
+          e.category = "";
         put(db, e);
         restored.add(e);
       }
