@@ -87,11 +87,14 @@ public final class YnabImport {
             ? StandardCharsets.UTF_16
             : StandardCharsets.UTF_8;
     try {
-      return encoding
-          .newDecoder()
-          .onMalformedInput(CodingErrorAction.REPORT)
-          .decode(java.nio.ByteBuffer.wrap(bytes))
-          .toString();
+      String text =
+          encoding
+              .newDecoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .decode(java.nio.ByteBuffer.wrap(bytes))
+              .toString();
+      // A UTF-8 byte-order mark (added by some editors) would break JSON backups.
+      return text.startsWith("\uFEFF") ? text.substring(1) : text;
     } catch (CharacterCodingException ex) {
       return new String(bytes, Charset.forName("windows-1252"));
     }

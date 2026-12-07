@@ -145,19 +145,20 @@ public final class MainActivity extends Activity {
     if (hash.equals(getPreferences(0).getString("master_hash", ""))) return;
     android.content.Context app = getApplicationContext();
     // Cloud file providers can be slow, so write off the main thread.
-    new Thread(
-            () -> {
-              try (OutputStream out =
-                  app.getContentResolver().openOutputStream(Uri.parse(uri), "wt")) {
-                if (out == null) return;
-                out.write(csv.getBytes(StandardCharsets.UTF_8));
-                getPreferences(0).edit().putString("master_hash", hash).apply();
-              } catch (Exception ignored) {
-                // The Files tab still offers the manual update if the saved file stops working.
-              }
-            })
-        .start();
+    // One writer at a time, so two quick app switches can't interleave writes to the same file.
+    MASTER_WRITER.execute(
+        () -> {
+          try {
+            writeVerified(app, Uri.parse(uri), csv);
+            getPreferences(0).edit().putString("master_hash", hash).apply();
+          } catch (Exception ignored) {
+            // The Files tab still offers the manual update if the saved file stops working.
+          }
+        });
   }
+
+  private static final java.util.concurrent.ExecutorService MASTER_WRITER =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
 
   private void savedOffDevice() {
     getPreferences(0).edit().putLong("last_offsite", System.currentTimeMillis()).apply();
@@ -3058,6 +3059,8 @@ public final class MainActivity extends Activity {
     startActivityForResult(i, code);
   }
 
+  static final int MAX_FILE_BYTES = 25 * 1024 * 1024;
+
   private String read(Uri uri) throws IOException {
     try (InputStream in = getContentResolver().openInputStream(uri);
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -3065,8 +3068,9 @@ public final class MainActivity extends Activity {
       byte[] chunk = new byte[8192];
       int count;
       while ((count = in.read(chunk)) != -1) {
-        if (out.size() + count > 5 * 1024 * 1024)
-          throw new IOException("Choose a file smaller than 5 MB.");
+        // Backups and master CSVs grow with history: 25 MB holds well over 50,000 transactions.
+        if (out.size() + count > MAX_FILE_BYTES)
+          throw new IOException("Choose a file smaller than 25 MB.");
         out.write(chunk, 0, count);
       }
       return YnabImport.decode(out.toByteArray());
@@ -3074,9 +3078,30 @@ public final class MainActivity extends Activity {
   }
 
   private void write(Uri uri, String value) throws IOException {
-    try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+    writeVerified(getApplicationContext(), uri, value);
+  }
+
+  /**
+   * Writes the whole file, then reads it back and compares, so a provider that truncated or
+   * mangled it is reported instead of silently leaving a bad backup.
+   */
+  static void writeVerified(Context context, Uri uri, String value) throws IOException {
+    byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+    try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
       if (out == null) throw new IOException("Could not write file.");
-      out.write(value.getBytes(StandardCharsets.UTF_8));
+      out.write(bytes);
+    }
+    try (InputStream in = context.getContentResolver().openInputStream(uri);
+        ByteArrayOutputStream back = new ByteArrayOutputStream()) {
+      if (in == null) return; // Write-only providers can't be checked.
+      byte[] chunk = new byte[8192];
+      int n;
+      while ((n = in.read(chunk)) != -1 && back.size() <= bytes.length) back.write(chunk, 0, n);
+      if (!Arrays.equals(bytes, back.toByteArray()))
+        throw new IOException(
+            "The saved file doesn't match your data. Choose another location and save again.");
+    } catch (SecurityException noReadAccess) {
+      // Some providers grant write access only; the write itself succeeded.
     }
   }
 
@@ -3152,6 +3177,38 @@ public final class MainActivity extends Activity {
                 error(ex);
               }
             })
+        .show();
+  }
+
+  /** A large master CSV is your own data: import every new transaction without row-by-row review. */
+  private void masterSummary(CsvImport.Preview preview) {
+    List<Entry> fresh = new ArrayList<>();
+    for (Entry e : preview.entries) if (!preview.existingIds.contains(e.id)) fresh.add(e);
+    int known = preview.entries.size() - fresh.size();
+    if (fresh.isEmpty()) {
+      notice("Every transaction in this file is already in your budget.");
+      return;
+    }
+    new AlertDialog.Builder(this)
+        .setTitle("Import master CSV?")
+        .setMessage(
+            fresh.size()
+                + " new transactions will be added"
+                + (known > 0 ? " and " + known + " already in your budget skipped" : "")
+                + ". Accounts and categories are created as needed. A snapshot is saved first.")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            "Import",
+            (d, w) ->
+                attempt(
+                    () -> {
+                      snapshot("before-import");
+                      Collections.reverse(fresh); // oldest first, as in the reviewed import
+                      db.importEntries(fresh, true);
+                      tab = 2;
+                      render();
+                      notice("Imported " + fresh.size() + " transactions.");
+                    }))
         .show();
   }
 
@@ -3466,6 +3523,10 @@ public final class MainActivity extends Activity {
       b.show();
       return;
     }
+    if (preview.master && preview.entries.size() > 1500) {
+      masterSummary(preview);
+      return;
+    }
     if (preview.entries.size() > 1500)
       throw new IllegalArgumentException(
           "Please split this file into batches of at most 1,500 transactions for review.");
@@ -3535,6 +3596,8 @@ public final class MainActivity extends Activity {
           db.getWritableDatabase().beginTransaction();
           try {
             if (mapping != null) prepareAccount(mapping, selected);
+            // A master CSV lists newest first; add oldest first to keep same-day order.
+            if (preview.master) Collections.reverse(selected);
             db.importEntries(selected, preview.master);
             db.getWritableDatabase().setTransactionSuccessful();
           } finally {

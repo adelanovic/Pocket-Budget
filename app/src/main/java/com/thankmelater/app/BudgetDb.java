@@ -1084,7 +1084,9 @@ public final class BudgetDb extends SQLiteOpenHelper {
         for (String account : names("accounts"))
           accountSubtype(account, root.getJSONObject("account_subtypes").getString(account));
       List<Entry> restored = new ArrayList<>();
-      for (int i = 0; i < rows.length(); i++) {
+      // Backups list newest first; insert oldest first so same-day order and split lines keep
+      // their original order.
+      for (int i = rows.length() - 1; i >= 0; i--) {
         JSONObject r = rows.getJSONObject(i);
         Entry e = new Entry();
         e.id = r.getString("id");
@@ -1099,8 +1101,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
         e.split = r.optString("split", "");
         // A backup from 0.14.0–0.14.2 can hold a payment category that no longer applies (its
         // debt moved into the budget). Drop just that category rather than refuse the backup.
-        if (!e.transfer.isEmpty() && !e.category.isEmpty() && !debtEnvelope(db, e))
-          e.category = "";
+        if (!e.transfer.isEmpty()
+            && !e.category.isEmpty()
+            && !debtEnvelope(db, e)
+            && names("categories").contains(e.category)) e.category = "";
         put(db, e);
         restored.add(e);
       }
