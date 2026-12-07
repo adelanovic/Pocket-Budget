@@ -23,8 +23,14 @@ public final class Recurring {
       every = "month",
       start = LocalDate.now().toString();
   public long amount;
-  /** Occurrences already entered (or skipped). */
+  /** Occurrences of the current schedule already entered (or skipped). */
   public int posted;
+  /**
+   * Occurrences entered under earlier schedules of this rule. Entries are numbered {@code
+   * id#(base + posted)}, so restarting the schedule never reuses the number of an occurrence that
+   * was already entered.
+   */
+  public int base;
 
   public static LocalDate occurrence(String start, String every, int n) {
     LocalDate s = LocalDate.parse(start);
@@ -46,6 +52,25 @@ public final class Recurring {
     return occurrence(start, every, posted);
   }
 
+  /** The id of the transaction for the next occurrence; unique for the rule's whole life. */
+  String nextEntryId() {
+    return id + "#" + Math.addExact(base, posted);
+  }
+
+  /**
+   * Restarts the schedule at {@code nextDate}, repeating {@code newEvery}, when either differs
+   * from the current schedule. Occurrences already entered keep their transactions and numbers;
+   * saving an unchanged schedule changes nothing. Returns whether the schedule changed.
+   */
+  boolean reschedule(String nextDate, String newEvery) {
+    if (nextDate.equals(next().toString()) && newEvery.equals(every)) return false;
+    base = Math.addExact(base, posted);
+    posted = 0;
+    start = nextDate;
+    every = newEvery;
+    return true;
+  }
+
   public String label() {
     int i = EVERY.indexOf(every);
     return i < 0 ? every : LABELS.get(i);
@@ -58,6 +83,6 @@ public final class Recurring {
       throw new IllegalArgumentException("Account and payee are required.");
     if (amount == 0) throw new IllegalArgumentException("Enter an amount.");
     Finance.cents(Finance.decimal(amount), false);
-    if (posted < 0) throw new IllegalArgumentException("Invalid repeat count.");
+    if (posted < 0 || base < 0) throw new IllegalArgumentException("Invalid repeat count.");
   }
 }

@@ -75,11 +75,13 @@ public class CashFlowActivityTest {
       Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
       root = controller.get().getWindow().getDecorView();
       assertTrue(views(root,TextView.class).stream().map(t->t.getText().toString()).collect(java.util.stream.Collectors.joining(" | ")),hasText(root, "25% of this month's income"));
-      assertEquals(
-          Collections.singleton("Savings"),
-          CashFlowActivity.savingsAccounts(app, Arrays.asList("Checking", "Savings")));
-      // Deleted or renamed accounts silently drop out of the selection.
-      assertTrue(CashFlowActivity.savingsAccounts(app, Arrays.asList("Checking")).isEmpty());
+      try (BudgetDb db = new BudgetDb(app)) {
+        assertEquals(Collections.singleton("Savings"), CashFlowActivity.savingsAccounts(app, db));
+        // Deleted accounts silently drop out of the selection.
+        db.getWritableDatabase().execSQL("DELETE FROM entries WHERE account='Savings'");
+        db.getWritableDatabase().execSQL("DELETE FROM accounts WHERE name='Savings'");
+        assertTrue(CashFlowActivity.savingsAccounts(app, db).isEmpty());
+      }
     }
   }
 }

@@ -50,9 +50,9 @@ public class MainActivityTest {
         e.amount = -100;
         db.save(e, false);
       }
+      CashFlowActivity.saveSavingsAccounts(
+          context, db, new java.util.HashSet<>(java.util.Arrays.asList("Card")));
     }
-    CashFlowActivity.saveSavingsAccounts(
-        context, new java.util.HashSet<>(java.util.Arrays.asList("Card")));
     try (var controller = Robolectric.buildActivity(MainActivity.class).setup()) {
       MainActivity a = controller.get();
       click(a.getWindow().getDecorView(), "Card");
@@ -75,7 +75,7 @@ public class MainActivityTest {
       try (BudgetDb db = new BudgetDb(context)) {
         assertTrue(db.names("accounts").contains("Daily card"));
         assertTrue(
-            CashFlowActivity.savingsAccounts(context, db.names("accounts")).contains("Daily card"));
+            CashFlowActivity.savingsAccounts(context, db).contains("Daily card"));
       }
       click(a.getWindow().getDecorView(), "Daily card");
       menu = ShadowAlertDialog.getLatestAlertDialog();

@@ -105,6 +105,165 @@ public class ReportDataTest {
     assertTrue(r.categories.isEmpty());
   }
 
+  private static long sum(Map<String, Long> m) {
+    long s = 0;
+    for (long v : m.values()) s += v;
+    return s;
+  }
+
+  @Test
+  public void aRefundInALaterMonthIsShownAsARefundNotDropped() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2026-01-05", -10000, "Groceries", "Market"));
+    all.add(e("Checking", "2026-02-05", 10000, "Groceries", "Market"));
+    ReportData.Result r = ReportData.compute(all, YearMonth.of(2026, 2), 2, Set.of());
+    assertEquals(10000, r.spending);
+    assertEquals(10000, r.refunds);
+    assertEquals(0, r.leftOver());
+    assertEquals(-10000, r.months.get(0).leftOver());
+    assertEquals(10000, r.months.get(1).leftOver());
+    // Categories add up to spending, refunds to refunds: nothing silently disappears.
+    assertEquals(Map.of("Groceries", 10000L), r.categories);
+    assertEquals(Map.of("Groceries", 10000L), r.categoryRefunds);
+    assertEquals(r.spending, sum(r.categories));
+    assertEquals(r.refunds, sum(r.categoryRefunds));
+    // Over the range the payee broke even.
+    assertTrue(r.payees.isEmpty());
+    assertTrue(r.payeeRefunds.isEmpty());
+    assertFalse(r.empty());
+  }
+
+  @Test
+  public void aRefundFromAnotherPayeeNeverMakesASharePassAHundredPercent() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2026-03-02", -10000, "Home", "Shop A"));
+    all.add(e("Checking", "2026-03-09", 9000, "Home", "Shop B"));
+    ReportData.Result r = ReportData.compute(all, YearMonth.of(2026, 3), 1, Set.of());
+    assertEquals(1000, r.spending);
+    assertEquals(Map.of("Home", 1000L), r.categories);
+    assertEquals(Map.of("Shop A", 10000L), r.payees);
+    assertEquals(Map.of("Shop B", 9000L), r.payeeRefunds);
+    // Payee shares are measured against the payees' own total, so each stays within 100%.
+    for (long v : r.payees.values()) assertTrue(v <= r.payeeTotal());
+    for (long v : r.categories.values()) assertTrue(v <= r.spending);
+  }
+
+  @Test
+  public void aRangeWithOnlyRefundsStillReports() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2025-11-20", -5000, "Fun", "Store"));
+    all.add(e("Checking", "2026-01-10", 5000, "Fun", "Store"));
+    ReportData.Result r = ReportData.compute(all, YearMonth.of(2026, 1), 1, Set.of());
+    assertEquals(0, r.spending);
+    assertEquals(5000, r.refunds);
+    assertEquals(5000, r.leftOver());
+    assertTrue(r.categories.isEmpty());
+    assertEquals(Map.of("Fun", 5000L), r.categoryRefunds);
+    assertEquals(Map.of("Store", 5000L), r.payeeRefunds);
+    assertFalse(r.empty());
+  }
+
+  @Test
+  public void theCurrentMonthLeavesOutTransactionsNotYetDated() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2026-04-01", 200000, "", "Paycheck"));
+    all.add(e("Checking", "2026-04-03", -3000, "Fun", "Cinema"));
+    all.add(e("Checking", "2026-04-20", -50000, "Housing", "Landlord")); // scheduled, not yet
+    all.add(e("Checking", "2026-04-30", 100000, "", "Bonus")); // not yet
+    ReportData.Result r =
+        ReportData.compute(all, java.time.LocalDate.of(2026, 4, 10), 1, Set.of());
+    assertEquals(200000, r.income);
+    assertEquals(3000, r.spending);
+    assertEquals(List.of("Fun"), new ArrayList<>(r.categories.keySet()));
+    assertFalse(r.payees.containsKey("Landlord"));
+    assertEquals("2026-04-01", r.from);
+    assertEquals("2026-04-10", r.to);
+    // A past month is counted in full.
+    ReportData.Result past = ReportData.compute(all, YearMonth.of(2026, 4), 1, Set.of());
+    assertEquals(53000, past.spending);
+    assertEquals("2026-04-30", past.to);
+  }
+
+  @Test
+  public void theRangeStartsAtTheFirstRecordEvenIfItIsOnlyAStartingBalance() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2026-01-01", 100000, "", "Opening balance"));
+    all.add(e("Checking", "2026-01-15", -2000, "", "Unsorted card payment"));
+    all.add(e("Checking", "2026-02-03", 300000, "", "Paycheck"));
+    ReportData.Result r = ReportData.compute(all, YearMonth.of(2026, 2), 12, Set.of());
+    assertTrue(r.trimmed);
+    // January has no income or spending, but it is when the records begin.
+    assertEquals(YearMonth.of(2026, 1), r.months.get(0).month);
+    assertEquals(2, r.months.size());
+    assertEquals("2026-01-01", r.from);
+  }
+
+  @Test
+  public void theTransactionsBehindAFigureMatchTheReportExactly() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2026-01-01", 100000, "", "Opening balance"));
+    all.add(e("Checking", "2026-02-03", -1000, "Fun", "Shop"));
+    all.add(e("Checking", "2026-02-04", -2000, "Fun", "Workshop")); // substring, not the payee
+    all.add(e("Checking", "2026-02-05", 400, "Fun", " Shop ")); // same payee once trimmed
+    all.add(e("Checking", "2025-06-01", -9000, "Fun", "Shop")); // before the range
+    all.add(e("Checking", "2026-03-20", -9000, "Fun", "Shop")); // after "as of"
+    all.add(e("Brokerage", "2026-02-06", -9000, "Fun", "Shop")); // tracking account
+    all.add(e("Savings", "2026-02-07", -9000, "Fun", "Shop")); // chosen savings account
+    Entry out = e("Checking", "2026-02-08", -9000, "Fun", "Shop"),
+        in = e("Savings", "2026-02-08", 9000, "", "Shop");
+    out.transfer = in.transfer = "x1"; // a transfer is never spending
+    all.add(out);
+    all.add(in);
+    Set<String> savings = Set.of("Savings");
+    java.time.LocalDate asOf = java.time.LocalDate.of(2026, 3, 10);
+    ReportData.Result r = ReportData.compute(all, asOf, 3, savings);
+    assertEquals("2026-01-01", r.from);
+    assertEquals("2026-03-10", r.to);
+    List<Entry> shop = ReportData.behind(all, r.from, r.to, savings, "", "Shop", ReportData.ALL);
+    assertEquals(2, shop.size());
+    long net = 0;
+    for (Entry x : shop) net -= x.amount;
+    assertEquals(r.payees.get("Shop").longValue(), net);
+    List<Entry> fun = ReportData.behind(all, r.from, r.to, savings, "Fun", "", ReportData.SPENDING);
+    long funNet = 0;
+    for (Entry x : fun) funNet -= x.amount;
+    assertEquals(3, fun.size());
+    assertEquals(r.categories.get("Fun").longValue(), funNet);
+  }
+
+  @Test
+  public void spendingAndRefundDrilldownsEachAddUpToTheirOwnFigure() {
+    List<Entry> all = new ArrayList<>();
+    all.add(e("Checking", "2026-01-01", 500000, "", "Opening balance"));
+    all.add(e("Checking", "2026-01-10", -10000, "Groceries", "Market")); // bought in January
+    all.add(e("Checking", "2026-02-10", 10000, "Groceries", "Market")); // returned in February
+    all.add(e("Checking", "2026-03-03", -8000, "Groceries", "Market")); // March: spent 80,
+    all.add(e("Checking", "2026-03-04", 3000, "Groceries", "Market")); // got 30 back: net 50
+    ReportData.Result r =
+        ReportData.compute(all, java.time.LocalDate.of(2026, 3, 31), 3, Set.of());
+    assertEquals(15000, r.categories.get("Groceries").longValue());
+    assertEquals(10000, r.categoryRefunds.get("Groceries").longValue());
+
+    List<Entry> spent =
+        ReportData.behind(all, r.from, r.to, Set.of(), "Groceries", "", ReportData.SPENDING);
+    long spentNet = 0;
+    for (Entry x : spent) spentNet -= x.amount;
+    assertEquals(3, spent.size()); // January's purchase and both March entries
+    assertEquals(r.categories.get("Groceries").longValue(), spentNet);
+
+    List<Entry> back =
+        ReportData.behind(all, r.from, r.to, Set.of(), "Groceries", "", ReportData.REFUNDS);
+    assertEquals(1, back.size());
+    assertEquals("2026-02-10", back.get(0).date);
+    assertEquals(r.categoryRefunds.get("Groceries").longValue(), back.get(0).amount);
+
+    // Every month together is the net: spending less refunds.
+    long net = 0;
+    for (Entry x : ReportData.behind(all, r.from, r.to, Set.of(), "Groceries", "", ReportData.ALL))
+      net -= x.amount;
+    assertEquals(spentNet - 10000, net);
+  }
+
   @Test
   public void axisStepsAndLabelsAreRound() {
     assertEquals(200000, ColumnChart.niceStep(800000, 4)); // $8,000 range → $2,000 steps

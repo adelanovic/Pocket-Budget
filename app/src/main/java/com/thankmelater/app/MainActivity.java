@@ -67,6 +67,13 @@ public final class MainActivity extends Activity {
   private String categoryFilter = "";
   private boolean filterMonth;
   private boolean onlyUncategorized = false;
+  /**
+   * Set when a report figure opens Activity: only the transactions behind that figure, from {@code
+   * reportFrom} to {@code reportTo}, counted the way the report counts them.
+   */
+  private String reportFrom = "", reportTo = "", reportCategory = "", reportPayee = "";
+  /** For a category: {@link ReportData#SPENDING} or {@link ReportData#REFUNDS}, the card tapped. */
+  private String reportPart = "";
   private String importText = "";
   private ScrollView scroll;
   private int renderedTab = -1;
@@ -87,6 +94,11 @@ public final class MainActivity extends Activity {
       categoryFilter = state.getString("categoryFilter", "");
       filterMonth = state.getBoolean("filterMonth");
       onlyUncategorized = state.getBoolean("onlyUncategorized");
+      reportFrom = state.getString("reportFrom", "");
+      reportTo = state.getString("reportTo", "");
+      reportCategory = state.getString("reportCategory", "");
+      reportPayee = state.getString("reportPayee", "");
+      reportPart = state.getString("reportPart", "");
     }
     // Release builds block screenshots/recents previews; debuggable builds allow emulator review.
     if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0)
@@ -104,6 +116,11 @@ public final class MainActivity extends Activity {
     out.putString("categoryFilter", categoryFilter);
     out.putBoolean("filterMonth", filterMonth);
     out.putBoolean("onlyUncategorized", onlyUncategorized);
+    out.putString("reportFrom", reportFrom);
+    out.putString("reportTo", reportTo);
+    out.putString("reportCategory", reportCategory);
+    out.putString("reportPayee", reportPayee);
+    out.putString("reportPart", reportPart);
   }
 
   @Override
@@ -138,28 +155,39 @@ public final class MainActivity extends Activity {
   @Override
   protected void onStop() {
     super.onStop();
-    String uri = getPreferences(0).getString("master_uri", "");
-    if (!getPreferences(0).getBoolean("auto_master", false) || uri.isEmpty()) return;
-    if (db.scalar("SELECT COUNT(*) FROM entries") == 0) return;
-    String csv = db.masterCsv();
-    String hash = Integer.toHexString(csv.hashCode()) + ":" + csv.length();
-    if (hash.equals(getPreferences(0).getString("master_hash", ""))) return;
-    android.content.Context app = getApplicationContext();
-    // Cloud file providers can be slow, so write off the main thread.
-    // One writer at a time, so two quick app switches can't interleave writes to the same file.
-    MASTER_WRITER.execute(
-        () -> {
-          try {
-            writeVerified(app, Uri.parse(uri), csv);
-            getPreferences(0).edit().putString("master_hash", hash).apply();
-          } catch (Exception ignored) {
-            // The Files tab still offers the manual update if the saved file stops working.
-          }
-        });
+    android.content.SharedPreferences prefs = getPreferences(0);
+    String uri = prefs.getString(MasterSave.URI, "");
+    if (!prefs.getBoolean("auto_master", false) || uri.isEmpty()) return;
+    long entries = db.scalar("SELECT COUNT(*) FROM entries");
+    String csv = entries == 0 ? "" : db.masterCsv();
+    if (!MasterSave.needsWrite(prefs, csv, entries, System.currentTimeMillis())) return;
+    // Cloud file providers can be slow, so write off the main thread, in the one queue every
+    // master write uses. Android may stop the app before it finishes; Files then says so.
+    MasterSave.request(prefs, uri, csv, masterWriter(), System.currentTimeMillis(), null);
   }
 
-  private static final java.util.concurrent.ExecutorService MASTER_WRITER =
-      java.util.concurrent.Executors.newSingleThreadExecutor();
+  private MasterSave.Writer masterWriter() {
+    Context app = getApplicationContext();
+    return (u, text) -> writeVerified(app, Uri.parse(u), text);
+  }
+
+  /** Runs {@code then} on the main thread once a write is done, if this screen is still up. */
+  private MasterSave.Done onScreen(java.util.function.Consumer<MasterSave.Outcome> then) {
+    return outcome ->
+        runOnUiThread(
+            () -> {
+              if (isFinishing() || isDestroyed()) return;
+              then.accept(outcome);
+            });
+  }
+
+  /** What a finished write of a file means for the owner, in one sentence. */
+  static String savedMessage(boolean checked) {
+    return checked
+        ? "Saved and checked."
+        : "Saved, but this location can't be read back to check it. Choose another location if"
+            + " you can.";
+  }
 
   private void savedOffDevice() {
     getPreferences(0).edit().putLong("last_offsite", System.currentTimeMillis()).apply();
@@ -976,6 +1004,7 @@ public final class MainActivity extends Activity {
             searchDraft = null;
             accountFilter = "";
             categoryFilter = "";
+            clearReportFilter();
             filterMonth = false;
             tab = 2;
             render();
@@ -1287,9 +1316,11 @@ public final class MainActivity extends Activity {
               render();
             }),
         margins(-1, -2, 4, 6));
-    YearMonth now = YearMonth.now();
-    Set<String> savings = CashFlowActivity.savingsAccounts(this, db.names("accounts"));
-    ReportData.Result r = ReportData.compute(db.entries(), now, reportMonths, savings);
+    LocalDate today = LocalDate.now();
+    YearMonth now = YearMonth.from(today);
+    Set<String> savings = CashFlowActivity.savingsAccounts(this, db);
+    // As of today: transactions dated later this month haven't happened yet.
+    ReportData.Result r = ReportData.compute(db.entries(), today, reportMonths, savings);
     YearMonth first = r.months.get(0).month;
     DateTimeFormatter shortMonth = DateTimeFormatter.ofPattern("MMM uuuu", Locale.getDefault());
     content.addView(
@@ -1326,7 +1357,14 @@ public final class MainActivity extends Activity {
     tiles.setGravity(Gravity.TOP);
     statTile(tiles, "Income", money(r.income), "About " + money(r.income / n) + " a month", 0);
     statTile(
-        tiles, "Spending", money(r.spending), "About " + money(r.spending / n) + " a month", 1);
+        tiles,
+        "Spending",
+        money(r.spending),
+        "About "
+            + money(r.spending / n)
+            + " a month"
+            + (r.refunds > 0 ? " · " + money(r.refunds) + " refunded" : ""),
+        1);
     content.addView(tiles, margins(-1, -2, 0, 0));
     LinearLayout tiles2 = row();
     tiles2.setGravity(Gravity.TOP);
@@ -1380,16 +1418,25 @@ public final class MainActivity extends Activity {
         r,
         false,
         i ->
-            new String[][] {
-              {money(r.months.get(i).income), "Income"},
-              {money(r.months.get(i).spending), "Spending"},
-              {money(r.months.get(i).leftOver()), "Left over"}
-            });
+            r.months.get(i).refunds > 0
+                ? new String[][] {
+                  {money(r.months.get(i).income), "Income"},
+                  {money(r.months.get(i).spending), "Spending"},
+                  {money(r.months.get(i).refunds), "Refunded"},
+                  {money(r.months.get(i).leftOver()), "Left over"}
+                }
+                : new String[][] {
+                  {money(r.months.get(i).income), "Income"},
+                  {money(r.months.get(i).spending), "Spending"},
+                  {money(r.months.get(i).leftOver()), "Left over"}
+                });
 
     // What was left each month: above zero kept, below zero overspent.
     chartCard(
         "Left over each month",
-        "Income minus spending. Below the line, spending was more than income.",
+        r.refunds > 0
+            ? "Income and refunds minus spending. Below the line, spending was more."
+            : "Income minus spending. Below the line, spending was more than income.",
         labels,
         Collections.singletonList(
             new ColumnChart.Series("Left over", left, CHART_IN, CHART_OUT)),
@@ -1435,37 +1482,33 @@ public final class MainActivity extends Activity {
 
     rankedCard(
         "Spending by category",
-        "Total for the range, largest first. Tap one to see its transactions.",
+        "Total for the range, net of refunds within each month. Tap one to see its"
+            + " transactions.",
         r.categories,
         r.spending,
+        "of spending",
         n,
-        category -> {
-          categoryFilter = category;
-          accountFilter = "";
-          search = "";
-          searchDraft = null;
-          onlyUncategorized = false;
-          filterMonth = false;
-          tab = 2;
-          render();
-        });
+        category -> openReport(r, category, "", ReportData.SPENDING));
+    refundsCard(
+        "Refunds by category",
+        "Money back that was more than the category's spending that month, such as a"
+            + " return of an earlier purchase. Counted in Left over.",
+        r.categoryRefunds,
+        category -> openReport(r, category, "", ReportData.REFUNDS));
     planCard(now);
     rankedCard(
         "Where your money goes",
-        "Payees you spent the most with in this range.",
+        "Payees you spent the most with in this range, net of their own refunds.",
         r.payees,
-        r.spending,
+        r.payeeTotal(),
+        "of spending with payees",
         n,
-        payee -> {
-          search = payee;
-          searchDraft = null;
-          categoryFilter = "";
-          accountFilter = "";
-          onlyUncategorized = false;
-          filterMonth = false;
-          tab = 2;
-          render();
-        });
+        payee -> openReport(r, "", payee, ReportData.ALL));
+    refundsCard(
+        "Money back from payees",
+        "Payees that refunded more than you spent with them in this range.",
+        r.payeeRefunds,
+        payee -> openReport(r, "", payee, ReportData.ALL));
     moreReports();
   }
 
@@ -1624,15 +1667,91 @@ public final class MainActivity extends Activity {
       line.setFocusable(true);
       card.addView(line);
     }
+    if (r.refunds > 0)
+      card.addView(
+          text("Left over includes " + money(r.refunds) + " of refunds.", 12, MUTED),
+          margins(-1, -2, 8, 0));
   }
 
   private interface Pick {
     void open(String name);
   }
 
+  /** Activity, showing only the transactions behind one category or payee figure on the report. */
+  private void openReport(ReportData.Result r, String category, String payee, String part) {
+    reportFrom = r.from;
+    reportTo = r.to;
+    reportCategory = category;
+    reportPayee = payee;
+    reportPart = part;
+    categoryFilter = "";
+    accountFilter = "";
+    search = "";
+    searchDraft = null;
+    onlyUncategorized = false;
+    filterMonth = false;
+    tab = 2;
+    render();
+  }
+
+  /**
+   * How the listed transactions add up to the figure tapped, so a category with both spending and
+   * refunds in the range can't look like it was counted twice.
+   */
+  private String reportReconciliation(long net) {
+    if (reportCategory.isEmpty() || reportPart.equals(ReportData.ALL))
+      return net <= 0
+          ? "These add up to " + money(-net) + " spent. "
+          : "These add up to " + money(net) + " back. ";
+    if (reportPart.equals(ReportData.REFUNDS))
+      return "Months where "
+          + reportCategory
+          + " got back more than it spent: "
+          + money(net)
+          + " back in all, as in Refunds by category. Months where it spent more are under"
+          + " Spending by category. ";
+    return "Months where "
+        + reportCategory
+        + " spent more than it got back: "
+        + money(-net)
+        + " spent in all, as in Spending by category. Months where refunds were larger are under"
+        + " Refunds by category. ";
+  }
+
+  private void clearReportFilter() {
+    reportFrom = reportTo = reportCategory = reportPayee = reportPart = "";
+  }
+
+  /** Refunds the report keeps apart from spending, so no amount is silently dropped. */
+  private void refundsCard(String title, String subtitle, Map<String, Long> values, Pick pick) {
+    if (values.isEmpty()) return;
+    LinearLayout card = reportCard(title);
+    card.addView(text(subtitle, 13, MUTED), margins(-1, -2, 2, 6));
+    for (Map.Entry<String, Long> e : values.entrySet()) {
+      String name = e.getKey();
+      LinearLayout line = row();
+      line.setPadding(0, dp(10), 0, dp(10));
+      weighted(line, single(text(name, 14, INK)));
+      TextView amount = figure("+" + money(e.getValue()), 14, INK);
+      amount.setFontFeatureSettings("tnum");
+      line.addView(amount);
+      line.setContentDescription(
+          name + ", " + money(e.getValue()) + " refunded. Opens its transactions.");
+      line.setBackground(Ui.pressable(this, Color.TRANSPARENT, 10, false));
+      clickable(line, () -> pick.open(name));
+      card.addView(line);
+    }
+  }
+
   /** Ranked horizontal bars, one hue, largest first; the tail folds into one line. */
   private void rankedCard(
-      String title, String subtitle, Map<String, Long> values, long total, int months, Pick pick) {
+      String title,
+      String subtitle,
+      Map<String, Long> values,
+      long total,
+      String of,
+      int months,
+      Pick pick) {
     if (values.isEmpty()) return;
     LinearLayout card = reportCard(title);
     card.addView(text(subtitle, 13, MUTED), margins(-1, -2, 2, 6));
@@ -1662,7 +1781,7 @@ public final class MainActivity extends Activity {
       line.addView(bar(value, max, ACCENT_BRIGHT), margins(-1, dp(8), 6, 0));
       TextView detail =
           text(
-              (share.isEmpty() ? "" : share + " of spending · ")
+              (share.isEmpty() ? "" : share + " " + of + " · ")
                   + "about "
                   + money(value / Math.max(1, months))
                   + " a month",
@@ -1826,6 +1945,52 @@ public final class MainActivity extends Activity {
 
   private void activity() {
     if (!db.names("categories").contains(categoryFilter)) categoryFilter = "";
+    boolean fromReport = !reportFrom.isEmpty();
+    Set<String> reportIds = new HashSet<>();
+    if (fromReport) {
+      Set<String> savings = CashFlowActivity.savingsAccounts(this, db);
+      long net = 0;
+      for (Entry e :
+          ReportData.behind(
+              db.entries(),
+              reportFrom,
+              reportTo,
+              savings,
+              reportCategory,
+              reportPayee,
+              reportPart)) {
+        reportIds.add(e.id);
+        net = Math.addExact(net, e.amount);
+      }
+      boolean refunds = reportPart.equals(ReportData.REFUNDS);
+      DateTimeFormatter day = DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.getDefault());
+      String range =
+          LocalDate.parse(reportFrom).format(day) + " – " + LocalDate.parse(reportTo).format(day);
+      content.addView(
+          button(
+              "Report: "
+                  + (reportCategory.isEmpty() ? reportPayee : reportCategory)
+                  + (refunds ? " refunds" : "")
+                  + " · "
+                  + range
+                  + " · Clear",
+              -1,
+              TONAL,
+              () -> {
+                clearReportFilter();
+                render();
+              }));
+      content.addView(
+          text(
+              (reportCategory.isEmpty() ? "Payee named exactly “" + reportPayee + "”. " : "")
+                  + reportReconciliation(net)
+                  + "Categorized spending and refunds in budget accounts"
+                  + (savings.isEmpty() ? "" : ", not savings accounts")
+                  + ", as the report counts them. Transfers and starting balances are left out.",
+              13,
+              MUTED),
+          margins(-1, -2, 4, 4));
+    }
     if (!categoryFilter.isEmpty()) {
       content.addView(
           button(
@@ -1938,7 +2103,8 @@ public final class MainActivity extends Activity {
         || !accountFilter.isEmpty()
         || !categoryFilter.isEmpty()
         || filterMonth
-        || onlyUncategorized)
+        || onlyUncategorized
+        || fromReport)
       content.addView(
           button(
               "Clear filters",
@@ -1949,6 +2115,7 @@ public final class MainActivity extends Activity {
                 searchDraft = null;
                 accountFilter = "";
                 categoryFilter = "";
+                clearReportFilter();
                 filterMonth = false;
                 onlyUncategorized = false;
                 render();
@@ -1958,7 +2125,8 @@ public final class MainActivity extends Activity {
     Map<String, List<Entry>> splits = new HashMap<>();
     for (Entry e : all)
       if (!e.split.isEmpty()) splits.computeIfAbsent(e.split, k -> new ArrayList<>()).add(e);
-    boolean showParts = !categoryFilter.isEmpty() || onlyUncategorized;
+    // Categories, and report figures, belong to the parts of a split rather than the whole.
+    boolean showParts = !categoryFilter.isEmpty() || onlyUncategorized || fromReport;
     mergedRows.clear();
     splitSizes.clear();
     Set<String> shownSplits = new HashSet<>();
@@ -1989,6 +2157,7 @@ public final class MainActivity extends Activity {
           mergedRows.add(e);
         }
       }
+      if (fromReport && !reportIds.contains(e.id)) continue;
       if (!accountFilter.isEmpty() && !e.account.equals(accountFilter)) continue;
       if (!categoryFilter.isEmpty() && !e.category.equals(categoryFilter)) continue;
       if (filterMonth && !e.date.startsWith(month.toString())) continue;
@@ -2021,6 +2190,7 @@ public final class MainActivity extends Activity {
                       || !categoryFilter.isEmpty()
                       || filterMonth
                       || onlyUncategorized
+                      || fromReport
                   ? "No transactions match these filters. Clear filters to see everything."
                   : "Nothing here yet. Add a transaction or import a bank CSV from Files.",
               14,
@@ -2162,14 +2332,16 @@ public final class MainActivity extends Activity {
     g.addView(autoMaster, new LinearLayout.LayoutParams(-1, -2));
     autoMaster.setOnCheckedChangeListener(
         (view, on) -> {
-          if (on && getPreferences(0).getString("master_uri", "").isEmpty()) {
+          if (on && getPreferences(0).getString(MasterSave.URI, "").isEmpty()) {
             view.setChecked(false);
             notice("Choose where to save the master CSV first.");
             export(EXPORT);
             return;
           }
           getPreferences(0).edit().putBoolean("auto_master", on).apply();
+          render();
         });
+    masterStatus(g);
 
     section("Full backup", null, null);
     g = group(content);
@@ -2311,6 +2483,7 @@ public final class MainActivity extends Activity {
     }
     String[] labels = new String[all.size()];
     for (int i = 0; i < labels.length; i++) labels[i] = all.get(i).label;
+    boolean[] restored = {true};
     new AlertDialog.Builder(this)
         .setTitle("Restore a snapshot")
         .setItems(
@@ -2330,12 +2503,12 @@ public final class MainActivity extends Activity {
                                   try {
                                     String json = Snapshots.read(all.get(which));
                                     Snapshots.take(this, db, "before-restore");
-                                    db.restore(json);
+                                    restored[0] = db.restore(json);
                                   } catch (Exception ex) {
                                     throw new IllegalArgumentException(ex.getMessage(), ex);
                                   }
                                   render();
-                                  notice("Snapshot restored.");
+                                  notice("Snapshot restored." + savingsRestoreNote(restored[0]));
                                 }))
                     .show())
         .show();
@@ -2578,6 +2751,7 @@ public final class MainActivity extends Activity {
                 searchDraft = null;
                 accountFilter = account;
                 categoryFilter = "";
+                clearReportFilter();
                 filterMonth = false;
                 onlyUncategorized = false;
                 tab = 2;
@@ -2801,13 +2975,10 @@ public final class MainActivity extends Activity {
         form,
         "Save",
         () -> {
-          Set<String> savings = CashFlowActivity.savingsAccounts(this, db.names("accounts"));
+          // Bring an older selection into the budget first, so the rename carries it along.
+          CashFlowActivity.savingsAccounts(this, db);
           String renamed = name.getText().toString().trim();
           db.rename("accounts", account, renamed);
-          if (savings.remove(account)) {
-            savings.add(renamed);
-          }
-          CashFlowActivity.saveSavingsAccounts(this, savings);
           if (accountFilter.equals(account)) accountFilter = renamed;
           render();
         });
@@ -2840,6 +3011,7 @@ public final class MainActivity extends Activity {
                 search = "";
                 searchDraft = null;
                 onlyUncategorized = false;
+                clearReportFilter();
                 filterMonth = true;
                 tab = 2;
                 render();
@@ -3397,12 +3569,12 @@ public final class MainActivity extends Activity {
         () -> {
           String chosen = Finance.date(next.getText().toString(), "uuuu-MM-dd");
           String newEvery = Recurring.EVERY.get(every.getSelectedItemPosition());
-          // Changing the date or the interval restarts the schedule from the chosen date.
-          if (!chosen.equals(nextDate) || !newEvery.equals(r.every) || existing == null) {
+          // Changing the date or the interval restarts the schedule from the chosen date; what was
+          // already entered stays, and the next occurrence is still entered exactly once.
+          if (existing == null) {
             r.start = chosen;
-            r.posted = 0;
-          }
-          r.every = newEvery;
+            r.every = newEvery;
+          } else r.reschedule(chosen, newEvery);
           r.payee = payee.getText().toString().trim();
           r.amount = amount.cents();
           r.account = choice(account);
@@ -3607,15 +3779,16 @@ public final class MainActivity extends Activity {
     }
   }
 
-  private void write(Uri uri, String value) throws IOException {
-    writeVerified(getApplicationContext(), uri, value);
+  private boolean write(Uri uri, String value) throws IOException {
+    return writeVerified(getApplicationContext(), uri, value);
   }
 
   /**
    * Writes the whole file, then reads it back and compares, so a provider that truncated or
-   * mangled it is reported instead of silently leaving a bad backup.
+   * mangled it is reported instead of silently leaving a bad backup. Returns false when the
+   * location can't be read back, so the write could not be checked.
    */
-  static void writeVerified(Context context, Uri uri, String value) throws IOException {
+  static boolean writeVerified(Context context, Uri uri, String value) throws IOException {
     byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
     try (OutputStream out = context.getContentResolver().openOutputStream(uri, "wt")) {
       if (out == null) throw new IOException("Could not write file.");
@@ -3623,15 +3796,17 @@ public final class MainActivity extends Activity {
     }
     try (InputStream in = context.getContentResolver().openInputStream(uri);
         ByteArrayOutputStream back = new ByteArrayOutputStream()) {
-      if (in == null) return; // Write-only providers can't be checked.
+      if (in == null) return false; // Write-only providers can't be checked.
       byte[] chunk = new byte[8192];
       int n;
       while ((n = in.read(chunk)) != -1 && back.size() <= bytes.length) back.write(chunk, 0, n);
       if (!Arrays.equals(bytes, back.toByteArray()))
         throw new IOException(
             "The saved file doesn't match your data. Choose another location and save again.");
+      return true;
     } catch (SecurityException noReadAccess) {
       // Some providers grant write access only; the write itself succeeded.
+      return false;
     }
   }
 
@@ -3658,35 +3833,167 @@ public final class MainActivity extends Activity {
                 (d, w) -> {
                   try {
                     snapshot("before-restore");
-                    db.restore(json);
+                    boolean withSavings = db.restore(json);
                     render();
-                    notice("Budget restored.");
+                    notice("Budget restored." + savingsRestoreNote(withSavings));
                   } catch (Exception ex) {
                     error(ex);
                   }
                 })
             .show();
-      } else if (request == EXPORT || request == BACKUP) {
-        write(uri, request == EXPORT ? db.masterCsv() : db.backup());
-        if (request == BACKUP) savedOffDevice();
-        if (request == EXPORT) {
-          try {
-            getContentResolver()
-                .takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            getPreferences(0).edit().putString("master_uri", uri.toString()).apply();
-          } catch (SecurityException ex) {
-            notice("Saved. This provider requires choosing a new file next time.");
-          }
-        }
-        notice("Saved successfully.");
+      } else if (request == BACKUP) {
+        boolean checked = write(uri, db.backup());
+        savedOffDevice();
+        notice(savedMessage(checked));
+      } else if (request == EXPORT) {
+        exportMaster(uri);
       }
     } catch (Exception ex) {
       error(ex);
     }
   }
 
+  /**
+   * Saves the master CSV to a newly chosen file, once, and makes it the file kept updated. When
+   * the provider won't let the app write there later, the file is still saved once, but the app
+   * stops updating any master file rather than keep quietly updating the old one.
+   */
+  private void exportMaster(Uri uri) {
+    String csv = db.masterCsv();
+    android.content.SharedPreferences prefs = getPreferences(0);
+    boolean lasting;
+    try {
+      getContentResolver()
+          .takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      lasting = true;
+    } catch (SecurityException ex) {
+      lasting = false;
+    }
+    if (lasting) {
+      // A new file: forget everything known about the old one, then record this write.
+      MasterSave.choose(prefs, uri.toString());
+      MasterSave.request(
+          prefs,
+          uri.toString(),
+          csv,
+          masterWriter(),
+          System.currentTimeMillis(),
+          onScreen(
+              outcome -> {
+                render();
+                if (outcome.failure != null) error(outcome.failure);
+                else if (!outcome.current)
+                  notice("A newer save of the master CSV replaced this one.");
+                else notice(savedMessage(MasterSave.SAVED.equals(outcome.status)));
+              }));
+      render();
+      return;
+    }
+    boolean wasUpdating = !prefs.getString(MasterSave.URI, "").isEmpty();
+    MasterSave.forget(prefs);
+    prefs.edit().putBoolean("auto_master", false).commit();
+    render();
+    MasterSave.once(
+        uri.toString(),
+        csv,
+        masterWriter(),
+        onScreen(
+            outcome -> {
+              if (outcome.failure != null) {
+                error(outcome.failure);
+                return;
+              }
+              notice(
+                  savedMessage(MasterSave.SAVED.equals(outcome.status))
+                      + " This location can't be updated later, so "
+                      + (wasUpdating
+                          ? "your earlier master CSV is no longer updated either, and automatic"
+                              + " updates are off."
+                          : "automatic updates are off.")
+                      + " Choose another location to keep a master CSV up to date.");
+            }));
+  }
+
+  /** Backups before 0.15.1 didn't say which accounts are savings; say so instead of guessing. */
+  private String savingsRestoreNote(boolean backupHadSavings) {
+    return backupHadSavings || db.names("accounts").isEmpty()
+        ? ""
+        : " This older backup doesn't say which accounts are savings. Choose them again in"
+            + " Spending & saving.";
+  }
+
+  /** How the last update of the saved master CSV went, with a way to fix it when it failed. */
+  private void masterStatus(LinearLayout g) {
+    android.content.SharedPreferences prefs = getPreferences(0);
+    if (prefs.getString(MasterSave.URI, "").isEmpty()) return;
+    String status = MasterSave.status(prefs);
+    long when = prefs.getLong(MasterSave.WHEN, 0);
+    String at =
+        when == 0
+            ? ""
+            : " "
+                + java.time.Instant.ofEpochMilli(when)
+                    .atZone(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.getDefault()));
+    String message;
+    boolean problem = true;
+    switch (status) {
+      case MasterSave.SAVED:
+        message = "Saved file last updated" + at + " and checked.";
+        problem = false;
+        break;
+      case MasterSave.UNVERIFIED:
+        message =
+            "Saved file last updated"
+                + at
+                + ", but this location can't be read back to check it. Choose another location"
+                + " if you can.";
+        break;
+      case MasterSave.FAILED:
+        String why = prefs.getString(MasterSave.ERROR, "");
+        message =
+            "The saved file couldn't be updated"
+                + (at.isEmpty() ? "" : " on" + at)
+                + (why.isEmpty() ? "" : ": " + why)
+                + ". It may be out of date. Retry, or choose a new file.";
+        break;
+      case MasterSave.WRITING:
+        message = "Updating the saved file…";
+        problem = false;
+        break;
+      case MasterSave.INTERRUPTED:
+        message =
+            "An update of the saved file started"
+                + (at.isEmpty() ? "" : " on" + at)
+                + " but didn't finish, so the file may be out of date or incomplete. Retry, or"
+                + " choose a new file.";
+        break;
+      case MasterSave.EMPTY:
+        message =
+            "Not updated: your budget has no transactions, so the saved file still has the older"
+                + " ones. Update it yourself to replace them.";
+        break;
+      default:
+        if (!prefs.getBoolean("auto_master", false)) return;
+        message =
+            "Updates when you leave the app. Android can stop an update early, so check here.";
+        problem = false;
+        break;
+    }
+    TextView note = text(message, 13, problem ? RED : MUTED);
+    note.setPadding(dp(16), 0, dp(16), dp(problem ? 4 : 12));
+    g.addView(note);
+    if (!problem) return;
+    LinearLayout fixes = row();
+    fixes.setPadding(dp(16), 0, dp(16), dp(12));
+    fixes.addView(button("Retry", -1, TONAL, this::updateMaster));
+    fixes.addView(gap(8));
+    fixes.addView(button("Choose a new file", -1, GHOST, () -> export(EXPORT)));
+    g.addView(fixes);
+  }
+
   private void updateMaster() {
-    String uri = getPreferences(0).getString("master_uri", "");
+    String uri = getPreferences(0).getString(MasterSave.URI, "");
     if (uri.isEmpty()) {
       export(EXPORT);
       return;
@@ -3700,12 +4007,26 @@ public final class MainActivity extends Activity {
         .setPositiveButton(
             "Update",
             (d, w) -> {
-              try {
-                write(Uri.parse(uri), db.masterCsv());
-                notice("Master CSV updated.");
-              } catch (Exception ex) {
-                error(ex);
-              }
+              MasterSave.request(
+                  getPreferences(0),
+                  uri,
+                  db.masterCsv(),
+                  masterWriter(),
+                  System.currentTimeMillis(),
+                  onScreen(
+                      outcome -> {
+                        render();
+                        if (outcome.failure != null) error(outcome.failure);
+                        else if (!outcome.current)
+                          notice("A newer save of the master CSV replaced this one.");
+                        else
+                          notice(
+                              MasterSave.SAVED.equals(outcome.status)
+                                  ? "Master CSV updated and checked."
+                                  : "Master CSV updated, but this location can't be read back"
+                                      + " to check it.");
+                      }));
+              render();
             })
         .show();
   }
@@ -4138,6 +4459,7 @@ public final class MainActivity extends Activity {
           searchDraft = null;
           accountFilter = "";
           categoryFilter = "";
+          clearReportFilter();
           filterMonth = false;
           onlyUncategorized = false;
           render();

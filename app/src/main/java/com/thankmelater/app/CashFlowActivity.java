@@ -57,21 +57,18 @@ public final class CashFlowActivity extends Activity {
 
   // ───────────────────────── Savings selection ─────────────────────────
 
-  /** Selected savings accounts that still exist. Never inferred from names. */
-  static Set<String> savingsAccounts(Context context, Collection<String> existing) {
-    Set<String> stored =
-        context.getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet(SAVINGS_KEY, null);
-    Set<String> result = new TreeSet<>();
-    if (stored != null) for (String s : stored) if (existing.contains(s)) result.add(s);
-    return result;
+  /**
+   * Selected savings accounts that still exist. Never inferred from names. The selection lives in
+   * the budget (so backups carry it); 0.15.0 and earlier kept it in app preferences under {@link
+   * #SAVINGS_KEY}, which {@link BudgetDb} moves into the budget when it opens.
+   */
+  static Set<String> savingsAccounts(Context context, BudgetDb db) {
+    return db.savingsAccounts();
   }
 
-  static void saveSavingsAccounts(Context context, Set<String> accounts) {
-    context
-        .getSharedPreferences(PREFS, MODE_PRIVATE)
-        .edit()
-        .putStringSet(SAVINGS_KEY, new HashSet<>(accounts))
-        .apply();
+  static void saveSavingsAccounts(Context context, BudgetDb db, Set<String> accounts) {
+    db.savingsAccounts(accounts);
+    context.getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(SAVINGS_KEY).commit();
   }
 
   private static String kindLabel(String kind) {
@@ -96,7 +93,7 @@ public final class CashFlowActivity extends Activity {
           .show();
       return;
     }
-    Set<String> current = savingsAccounts(this, accounts);
+    Set<String> current = savingsAccounts(this, db);
     String[] labels = new String[accounts.size()];
     boolean[] checked = new boolean[accounts.size()];
     for (int i = 0; i < accounts.size(); i++) {
@@ -112,7 +109,7 @@ public final class CashFlowActivity extends Activity {
             (d, w) -> {
               Set<String> chosen = new TreeSet<>();
               for (int i = 0; i < accounts.size(); i++) if (checked[i]) chosen.add(accounts.get(i));
-              saveSavingsAccounts(this, chosen);
+              saveSavingsAccounts(this, db, chosen);
               render();
             })
         .setNegativeButton("Cancel", null)
@@ -268,7 +265,7 @@ public final class CashFlowActivity extends Activity {
     monthSelector();
 
     List<String> accounts = db.names("accounts");
-    Set<String> savings = savingsAccounts(this, accounts);
+    Set<String> savings = savingsAccounts(this, db);
     CashFlowData.Result r = CashFlowData.compute(db.entries(), month, savings);
 
     hero(r);

@@ -9,8 +9,46 @@ import java.util.*;
 import org.json.*;
 
 public final class BudgetDb extends SQLiteOpenHelper {
+  private final Context context;
+
   public BudgetDb(Context context) {
-    super(context, "pocket-budget.db", null, 8);
+    super(context, "pocket-budget.db", null, 9);
+    this.context = context.getApplicationContext();
+  }
+
+  @Override
+  public void onOpen(SQLiteDatabase db) {
+    // Runs before anything reads the budget, so backups and snapshots taken first thing after
+    // an upgrade already carry the savings selection.
+    if (!db.isReadOnly()) moveLegacySavings(db);
+  }
+
+  /**
+   * 0.15.0 and earlier kept which accounts are savings in app preferences. Move that choice into
+   * the budget, once, unless the budget already has its own (for example from a restore), then
+   * delete the old copy so it can never come back over a later choice or restore.
+   */
+  private void moveLegacySavings(SQLiteDatabase db) {
+    SharedPreferences prefs = context.getSharedPreferences(CashFlowActivity.PREFS, 0);
+    Set<String> legacy = prefs.getStringSet(CashFlowActivity.SAVINGS_KEY, null);
+    if (legacy == null) return;
+    boolean chosen;
+    try (Cursor c =
+        db.rawQuery("SELECT COUNT(*) FROM settings WHERE name=?", new String[] {SAVINGS_SETTING})) {
+      chosen = c.moveToFirst() && c.getLong(0) > 0;
+    }
+    if (!chosen) {
+      Set<String> kept = new TreeSet<>();
+      try (Cursor c = db.rawQuery("SELECT name FROM accounts", null)) {
+        while (c.moveToNext()) if (legacy.contains(c.getString(0))) kept.add(c.getString(0));
+      }
+      ContentValues v = new ContentValues();
+      v.put("name", SAVINGS_SETTING);
+      v.put("value", new JSONArray(new ArrayList<>(kept)).toString());
+      db.insertWithOnConflict("settings", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+    // Only after the budget has it: a crash in between just moves it again next time.
+    prefs.edit().remove(CashFlowActivity.SAVINGS_KEY).commit();
   }
 
   @Override
@@ -65,6 +103,10 @@ public final class BudgetDb extends SQLiteOpenHelper {
     }
     if (oldVersion < 8 && !hasColumn(db, "accounts", "envelope"))
       db.execSQL("ALTER TABLE accounts ADD COLUMN envelope TEXT NOT NULL DEFAULT ''");
+    if (oldVersion < 9 && !hasColumn(db, "recurring", "base")) {
+      db.execSQL("ALTER TABLE recurring ADD COLUMN base INTEGER NOT NULL DEFAULT 0");
+      repairRecurringNumbers(db);
+    }
   }
 
   private static void createRecurring(SQLiteDatabase db) {
@@ -72,7 +114,42 @@ public final class BudgetDb extends SQLiteOpenHelper {
         "CREATE TABLE recurring(id TEXT PRIMARY KEY NOT NULL,account TEXT NOT NULL,category TEXT"
             + " NOT NULL DEFAULT '',payee TEXT NOT NULL,memo TEXT NOT NULL DEFAULT '',amount"
             + " INTEGER NOT NULL,every TEXT NOT NULL,start TEXT NOT NULL,posted INTEGER NOT NULL"
-            + " DEFAULT 0)");
+            + " DEFAULT 0,base INTEGER NOT NULL DEFAULT 0)");
+  }
+
+  /**
+   * Before 0.15.1, editing a rule's date or interval restarted its numbering at zero, so later
+   * occurrences reused numbers already taken and were silently skipped. Move each rule's numbering
+   * past every transaction it has entered, so nothing from now on is skipped. Transactions already
+   * entered are not touched.
+   */
+  private static void repairRecurringNumbers(SQLiteDatabase db) {
+    Map<String, int[]> rules = new HashMap<>();
+    try (Cursor c = db.rawQuery("SELECT id,posted,base FROM recurring", null)) {
+      while (c.moveToNext()) rules.put(c.getString(0), new int[] {c.getInt(1), c.getInt(2)});
+    }
+    for (Map.Entry<String, int[]> rule : rules.entrySet()) {
+      String prefix = rule.getKey() + "#";
+      int highest = -1;
+      try (Cursor c =
+          db.rawQuery(
+              "SELECT id FROM entries WHERE substr(id,1,?)=?",
+              new String[] {Integer.toString(prefix.length()), prefix})) {
+        while (c.moveToNext()) {
+          try {
+            highest =
+                Math.max(highest, Integer.parseInt(c.getString(0).substring(prefix.length())));
+          } catch (NumberFormatException notOurs) {
+            // Not a number this rule gave out.
+          }
+        }
+      }
+      int posted = rule.getValue()[0], base = rule.getValue()[1];
+      if (highest >= base + posted)
+        db.execSQL(
+            "UPDATE recurring SET base=? WHERE id=?",
+            new Object[] {highest + 1 - posted, rule.getKey()});
+    }
   }
 
   private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
@@ -226,6 +303,46 @@ public final class BudgetDb extends SQLiteOpenHelper {
     }
   }
 
+  static final int BACKUP_VERSION = 9;
+  static final String SAVINGS_SETTING = "savings_accounts";
+
+  /** Whether this budget has recorded which accounts are savings (even "none"). */
+  public boolean savingsChosenHere() {
+    return scalar("SELECT COUNT(*) FROM settings WHERE name=?", SAVINGS_SETTING) > 0;
+  }
+
+  /**
+   * Accounts the owner chose as savings for Reports and Spending & saving, that still exist. Kept
+   * in the budget itself so backups, snapshots and restores carry it. Never inferred from names.
+   */
+  public Set<String> savingsAccounts() {
+    Set<String> result = new TreeSet<>();
+    String stored;
+    try (Cursor c =
+        getReadableDatabase()
+            .rawQuery("SELECT value FROM settings WHERE name=?", new String[] {SAVINGS_SETTING})) {
+      if (!c.moveToFirst()) return result;
+      stored = c.getString(0);
+    }
+    try {
+      JSONArray chosen = new JSONArray(stored);
+      List<String> accounts = names("accounts");
+      for (int i = 0; i < chosen.length(); i++)
+        if (accounts.contains(chosen.getString(i))) result.add(chosen.getString(i));
+    } catch (JSONException damaged) {
+      // An unreadable selection counts as none chosen rather than a guess.
+    }
+    return result;
+  }
+
+  public void savingsAccounts(Set<String> accounts) {
+    ContentValues v = new ContentValues();
+    v.put("name", SAVINGS_SETTING);
+    v.put("value", new JSONArray(new ArrayList<>(new TreeSet<>(accounts))).toString());
+    getWritableDatabase()
+        .insertWithOnConflict("settings", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+  }
+
   /** Rename without replacing transactions, assignments, IDs or transfer links. */
   public void rename(String table, String oldName, String newName) {
     if (!table.equals("accounts") && !table.equals("categories"))
@@ -264,6 +381,12 @@ public final class BudgetDb extends SQLiteOpenHelper {
         sql.execSQL(
             "UPDATE entries SET payee=? WHERE transfer<>'' AND payee=?",
             new Object[] {"Transfer from " + newName, "Transfer from " + oldName});
+        Set<String> savings = savingsAccounts();
+        if (savings.contains(oldName)) {
+          savings.remove(oldName);
+          savings.add(newName);
+          savingsAccounts(savings);
+        }
       } else {
         sql.execSQL(
             "UPDATE categories SET grp=(SELECT grp FROM categories WHERE name=?) WHERE name=?",
@@ -726,7 +849,8 @@ public final class BudgetDb extends SQLiteOpenHelper {
     try (Cursor c =
         getReadableDatabase()
             .rawQuery(
-                "SELECT id,account,category,payee,memo,amount,every,start,posted FROM recurring",
+                "SELECT id,account,category,payee,memo,amount,every,start,posted,base FROM"
+                    + " recurring",
                 null)) {
       while (c.moveToNext()) {
         Recurring r = new Recurring();
@@ -739,6 +863,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
         r.every = c.getString(6);
         r.start = c.getString(7);
         r.posted = c.getInt(8);
+        r.base = c.getInt(9);
         list.add(r);
       }
     }
@@ -763,6 +888,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     v.put("every", r.every);
     v.put("start", r.start);
     v.put("posted", r.posted);
+    v.put("base", r.base);
     getWritableDatabase()
         .insertWithOnConflict("recurring", null, v, SQLiteDatabase.CONFLICT_REPLACE);
   }
@@ -792,7 +918,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
         int added = 0;
         while (!r.next().isAfter(limit) && added < Recurring.MAX_CATCH_UP) {
           Entry e = new Entry();
-          e.id = r.id + "#" + r.posted;
+          e.id = r.nextEntryId();
           e.date = r.next().toString();
           e.account = r.account;
           e.category = categories.contains(r.category) ? r.category : "";
@@ -975,7 +1101,7 @@ public final class BudgetDb extends SQLiteOpenHelper {
     JSONObject root = new JSONObject();
     // The format tag predates the rename and stays, so every backup ever saved still restores.
     root.put("format", "pocket-budget");
-    root.put("version", 8);
+    root.put("version", BACKUP_VERSION);
     root.put("currency", currency());
     root.put("accounts", new JSONArray(names("accounts")));
     JSONObject accountKinds = new JSONObject();
@@ -1033,19 +1159,26 @@ public final class BudgetDb extends SQLiteOpenHelper {
       r.put("every", rule.every);
       r.put("start", rule.start);
       r.put("posted", rule.posted);
+      r.put("base", rule.base);
       repeating.put(r);
     }
     root.put("recurring", repeating);
+    root.put("savings_accounts", new JSONArray(new ArrayList<>(savingsAccounts())));
     new WealthStore(this).writeBackup(root);
     return root.toString(2);
   }
 
-  public void restore(String json) throws JSONException {
+  /**
+   * Replaces everything with the backup, or changes nothing if it is invalid. Returns whether the
+   * backup said which accounts are savings (backups before 0.15.1 did not).
+   */
+  public boolean restore(String json) throws JSONException {
     JSONObject root = new JSONObject(json);
     if (!root.getString("format").equals("pocket-budget")
         || root.getInt("version") < 1
-        || root.getInt("version") > 8)
+        || root.getInt("version") > BACKUP_VERSION)
       throw new IllegalArgumentException("Unsupported backup format.");
+    boolean savingsRecorded = root.getInt("version") >= 9;
     SQLiteDatabase db = getWritableDatabase();
     db.beginTransaction();
     try {
@@ -1124,8 +1257,33 @@ public final class BudgetDb extends SQLiteOpenHelper {
           rule.every = r.getString("every");
           rule.start = r.getString("start");
           rule.posted = (int) integer(r, "posted");
+          rule.base = r.has("base") ? (int) integer(r, "base") : 0;
           saveRecurring(rule);
         }
+      // Older backups can hold rules whose numbering an edit restarted; see onUpgrade.
+      if (root.getInt("version") < 9) repairRecurringNumbers(db);
+      // Which accounts are savings belongs to the budget. Older backups didn't record it, so
+      // clear it rather than keep a selection that may belong to a different budget. Newer ones
+      // always record it: a missing or damaged selection is refused, not read as "none".
+      Set<String> chosen = new TreeSet<>();
+      if (savingsRecorded) {
+        Object listed = root.opt(SAVINGS_SETTING);
+        if (!(listed instanceof JSONArray))
+          throw new IllegalArgumentException(
+              "Backup is damaged: it doesn't say which accounts are savings.");
+        JSONArray savings = (JSONArray) listed;
+        List<String> accounts = names("accounts");
+        for (int i = 0; i < savings.length(); i++) {
+          if (!(savings.get(i) instanceof String))
+            throw new IllegalArgumentException("Backup is damaged: a savings account isn't a name.");
+          String account = savings.getString(i);
+          if (!accounts.contains(account))
+            throw new IllegalArgumentException(
+                "Backup chooses a savings account that doesn't exist.");
+          chosen.add(account);
+        }
+      }
+      savingsAccounts(chosen);
       JSONArray allocations = root.getJSONArray("allocations");
       Set<String> seen = new HashSet<>();
       for (int i = 0; i < allocations.length(); i++) {
@@ -1144,6 +1302,13 @@ public final class BudgetDb extends SQLiteOpenHelper {
     } finally {
       db.endTransaction();
     }
+    // The restored budget decides; an old copy in preferences must never override it.
+    context
+        .getSharedPreferences(CashFlowActivity.PREFS, 0)
+        .edit()
+        .remove(CashFlowActivity.SAVINGS_KEY)
+        .commit();
+    return savingsRecorded;
   }
 
   private static long integer(JSONObject object, String key) throws JSONException {
