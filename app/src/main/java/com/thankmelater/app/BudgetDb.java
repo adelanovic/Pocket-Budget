@@ -367,19 +367,32 @@ public final class BudgetDb extends SQLiteOpenHelper {
    * lowering Ready to assign. Returns the envelope's name.
    */
   public String addEnvelope(String account) {
+    return addEnvelope(account, "");
+  }
+
+  /** Like {@link #addEnvelope(String)}, but {@code existing} (if not empty) becomes the envelope. */
+  public String addEnvelope(String account, String existing) {
     if (!envelope(account).isEmpty())
       throw new IllegalArgumentException(account + " already has a payoff envelope.");
     boolean budget = accountKind(account).equals("budget");
-    String name = account;
-    for (String c : names("categories"))
-      if (c.equalsIgnoreCase(name)) name = account + " payment";
-    for (String c : names("categories"))
-      if (c.equalsIgnoreCase(name))
-        throw new IllegalArgumentException("Rename the category " + c + " first.");
+    String name = existing;
+    if (!existing.isEmpty()) {
+      if (!names("categories").contains(existing))
+        throw new IllegalArgumentException("That category no longer exists.");
+      if (scalar("SELECT COUNT(*) FROM accounts WHERE envelope=?", existing) > 0)
+        throw new IllegalArgumentException(existing + " is already another account's envelope.");
+    } else {
+      name = account;
+      for (String c : names("categories"))
+        if (c.equalsIgnoreCase(name)) name = account + " payment";
+      for (String c : names("categories"))
+        if (c.equalsIgnoreCase(name))
+          throw new IllegalArgumentException("Rename the category " + c + " first.");
+    }
     SQLiteDatabase sql = getWritableDatabase();
     sql.beginTransaction();
     try {
-      addName(sql, "categories", cleanName(name));
+      if (existing.isEmpty()) addName(sql, "categories", cleanName(name));
       categoryGroup(name, budget ? "Credit Card Payments" : "Debt Payments");
       sql.execSQL("UPDATE accounts SET envelope=? WHERE name=?", new Object[] {name, account});
       if (budget)

@@ -2027,7 +2027,8 @@ public final class MainActivity extends Activity {
         subtype.equals("credit_card")
             || subtype.equals("loan")
             || subtype.equals("mortgage")
-            || db.accountKind(account).equals("debt");
+            || db.accountKind(account).equals("debt")
+            || db.balance(account, LocalDate.now().toString()) < 0;
     if (owes && db.envelope(account).isEmpty()) options.add("Add payoff envelope");
     new AlertDialog.Builder(this)
         .setTitle(account)
@@ -2058,15 +2059,30 @@ public final class MainActivity extends Activity {
   private void payoffEnvelope(String account) {
     boolean budget = db.accountKind(account).equals("budget");
     LinearLayout form = column();
+    // Offer a new category, or one the user already made for this debt (linked ones excluded).
+    Set<String> linked = new HashSet<>();
+    for (String a : db.names("accounts")) if (!db.envelope(a).isEmpty()) linked.add(db.envelope(a));
+    List<String> choices = new ArrayList<>(), labels = new ArrayList<>();
+    choices.add("");
+    labels.add("New category: " + account);
+    int preselect = 0;
+    for (String c : db.names("categories"))
+      if (!linked.contains(c)) {
+        if (preselect == 0 && c.toLowerCase(Locale.ROOT).contains(account.toLowerCase(Locale.ROOT)))
+          preselect = choices.size();
+        choices.add(c);
+        labels.add(c);
+      }
+    Spinner use = spinner(form, "Envelope", labels, preselect);
     form.addView(
         text(
             budget
-                ? "Adds a " + account + " category under Credit Card Payments. The card's opening"
+                ? "The envelope goes under Credit Card Payments. The card's opening"
                     + " balance moves into it, so it shows the debt you still need to cover"
                     + " instead of lowering Ready to assign. Assign money to it, or use Cover"
                     + " overspending, until it reaches zero. New card spending still comes from"
                     + " the categories you buy with."
-                : "Adds a " + account + " category under Debt Payments. Assign each month's"
+                : "The envelope goes under Debt Payments. Assign each month's"
                     + " payment to it. Transfers from your budget to " + account + " are paid"
                     + " from this envelope.",
             14,
@@ -2076,10 +2092,30 @@ public final class MainActivity extends Activity {
         form,
         "Add",
         () -> {
-          String name = db.addEnvelope(account);
+          String name = db.addEnvelope(account, choices.get(use.getSelectedItemPosition()));
+          long moved =
+              db.scalar(
+                  "SELECT COALESCE(SUM(amount),0) FROM entries WHERE account=? AND category=?",
+                  account,
+                  name);
           tab = 1;
           render();
-          notice("Added " + name + ".");
+          if (!budget) notice(name + " is ready. Assign this month's payment to it.");
+          else if (moved < 0)
+            notice("Moved the " + money(-moved) + " opening balance into " + name + ".");
+          else
+            new AlertDialog.Builder(this)
+                .setTitle(name + " is ready")
+                .setMessage(
+                    account
+                        + " has no opening balance transaction to move, so the envelope starts at "
+                        + money(0)
+                        + ". If the debt came in another way, open that transaction in"
+                        + " Activity and choose "
+                        + name
+                        + " as its category.")
+                .setPositiveButton("OK", null)
+                .show();
         });
   }
 

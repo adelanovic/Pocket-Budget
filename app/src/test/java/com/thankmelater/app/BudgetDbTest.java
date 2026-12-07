@@ -321,6 +321,22 @@ public class BudgetDbTest {
   }
 
   @Test
+  public void aCategoryMadeEarlierCanBecomeTheEnvelope() {
+    db.addName("accounts", "AMEX");
+    db.accountSubtype("AMEX", "credit_card");
+    db.addName("categories", "AMEX debt");
+    db.importEntries(List.of(opening("Checking", 300000), opening("AMEX", -50000)), false);
+    assertEquals(0, db.available("2026-01", "AMEX debt"));
+    assertEquals("AMEX debt", db.addEnvelope("AMEX", "AMEX debt"));
+    assertEquals("AMEX debt", db.envelope("AMEX"));
+    assertEquals("Credit Card Payments", db.categoryGroups().get("AMEX debt"));
+    assertEquals(-50000, db.available("2026-01", "AMEX debt"));
+    assertFalse(db.names("categories").contains("AMEX"));
+    db.addName("accounts", "Visa");
+    assertThrows(IllegalArgumentException.class, () -> db.addEnvelope("Visa", "AMEX debt"));
+  }
+
+  @Test
   public void debtEnvelopePaysTransfersToATrackedLoan() {
     db.addName("accounts", "Car loan");
     db.accountSubtype("Car loan", "loan");
