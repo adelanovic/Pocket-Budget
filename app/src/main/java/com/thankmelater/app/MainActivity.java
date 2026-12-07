@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
       ON_DARK_RED = 0xffffa3b4,
       ON_DARK_ACCENT = 0xffffb577;
   static int GREEN = 0xff16733d, GREEN_SOFT = 0xffe5f5eb;
+  static int CHART_IN = 0xff2a78d6, CHART_OUT = 0xffeb6834;
   static int HERO = 0xff2a170d; // headline background (black)
   static int ACCENT_FILL = 0xffc2410c, ON_ACCENT = 0xffffffff;
   private static final int PRIMARY = 0, TONAL = 1, GHOST = 2, LIGHT = 3, GLASS = 4;
@@ -622,6 +623,15 @@ public final class MainActivity extends Activity {
     return n.format(java.math.BigDecimal.valueOf(cents, 2));
   }
 
+  /** Rounded to whole units, for tables where cents only add noise. */
+  private String wholeMoney(long cents) {
+    NumberFormat n = NumberFormat.getCurrencyInstance();
+    n.setCurrency(Currency.getInstance(db.currency()));
+    n.setMaximumFractionDigits(0);
+    n.setMinimumFractionDigits(0);
+    return n.format(java.math.BigDecimal.valueOf(cents, 2));
+  }
+
   private String signed(long cents) {
     return cents > 0 ? "+" + money(cents) : money(cents);
   }
@@ -649,9 +659,9 @@ public final class MainActivity extends Activity {
 
   // ───────────────────────── Shell ─────────────────────────
 
-  private static final String[] TABS = {"Overview", "Budget", "Activity", "Files"};
+  private static final String[] TABS = {"Overview", "Budget", "Activity", "Reports", "Files"};
   private static final int[] TAB_ICONS = {
-    Glyph.OVERVIEW, Glyph.BUDGET, Glyph.ACTIVITY, Glyph.FILES
+    Glyph.OVERVIEW, Glyph.BUDGET, Glyph.ACTIVITY, Glyph.CHART, Glyph.FILES
   };
 
   private void render() {
@@ -665,6 +675,7 @@ public final class MainActivity extends Activity {
       LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())),
       "Monthly plan",
       "Transactions",
+      "Your money over time",
       "On this device"
     };
     heading.addView(eyebrow(eyebrows[tab], MUTED));
@@ -735,6 +746,7 @@ public final class MainActivity extends Activity {
     if (tab == 0) overview();
     else if (tab == 1) budget();
     else if (tab == 2) activity();
+    else if (tab == 3) reports();
     else files();
   }
 
@@ -1251,6 +1263,524 @@ public final class MainActivity extends Activity {
     int permille = available < 0 ? 1000 : pool <= 0 ? 0 : (int) (spent * 1000 / pool);
     col.addView(meter(permille, available < 0 ? RED : ACCENT_BRIGHT), margins(-1, dp(6), 10, 2));
     weighted(r, col);
+  }
+
+  // ───────────────────────── Reports ─────────────────────────
+
+  private static final int[] REPORT_RANGES = {3, 6, 12, 24};
+  private int reportMonths = 6;
+  private int reportPick = -1; // inspected month in the range; -1 means the latest
+  private boolean reportTable;
+
+  private void reports() {
+    int rangeIndex = 0;
+    for (int i = 0; i < REPORT_RANGES.length; i++)
+      if (REPORT_RANGES[i] == reportMonths) rangeIndex = i;
+    content.addView(
+        Ui.segmented(
+            this,
+            new String[] {"3 months", "6 months", "1 year", "2 years"},
+            rangeIndex,
+            i -> {
+              reportMonths = REPORT_RANGES[i];
+              reportPick = -1;
+              render();
+            }),
+        margins(-1, -2, 4, 6));
+    YearMonth now = YearMonth.now();
+    Set<String> savings = CashFlowActivity.savingsAccounts(this, db.names("accounts"));
+    ReportData.Result r = ReportData.compute(db.entries(), now, reportMonths, savings);
+    YearMonth first = r.months.get(0).month;
+    DateTimeFormatter shortMonth = DateTimeFormatter.ofPattern("MMM uuuu", Locale.getDefault());
+    content.addView(
+        text(
+            first.format(shortMonth)
+                + " – "
+                + now.format(shortMonth)
+                + " · "
+                + now.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+                + " so far"
+                + (r.trimmed ? ". Starts with your first month of records." : ""),
+            13,
+            MUTED),
+        margins(-1, -2, 0, 8));
+    if (r.empty()) {
+      LinearLayout empty = item(group(content), null);
+      LinearLayout col = column();
+      col.addView(strong("Nothing to chart yet", 16, INK));
+      col.addView(
+          text(
+              "Reports fill in as you add income and categorized spending. Try a longer range if"
+                  + " your history is older.",
+              14,
+              MUTED));
+      weighted(empty, col);
+      moreReports();
+      return;
+    }
+    int n = r.months.size();
+    int pick = reportPick < 0 || reportPick >= n ? n - 1 : reportPick;
+
+    // Headline figures for the whole range.
+    LinearLayout tiles = row();
+    tiles.setGravity(Gravity.TOP);
+    statTile(tiles, "Income", money(r.income), "About " + money(r.income / n) + " a month", 0);
+    statTile(
+        tiles, "Spending", money(r.spending), "About " + money(r.spending / n) + " a month", 1);
+    content.addView(tiles, margins(-1, -2, 0, 0));
+    LinearLayout tiles2 = row();
+    tiles2.setGravity(Gravity.TOP);
+    Integer share = r.leftOverPercent();
+    statTile(
+        tiles2,
+        "Left over",
+        money(r.leftOver()),
+        share == null ? "No income in this range" : share + "% of income",
+        0);
+    if (r.savingsChosen)
+      statTile(
+          tiles2,
+          "Moved to savings",
+          money(r.saved),
+          r.income > 0 && r.saved > 0
+              ? Math.round(r.saved * 100.0 / r.income) + "% of income"
+              : "Net of withdrawals",
+          1);
+    else
+      statTile(
+          tiles2,
+          "Moved to savings",
+          "Not set up",
+          "Choose savings accounts in Spending & saving",
+          1);
+    content.addView(tiles2, margins(-1, -2, 0, 4));
+
+    String[] labels = new String[n];
+    long[] income = new long[n], spending = new long[n], left = new long[n], saved = new long[n];
+    for (int i = 0; i < n; i++) {
+      ReportData.Month m = r.months.get(i);
+      // Past six months the labels thin out, so each carries its year.
+      labels[i] =
+          m.month.format(DateTimeFormatter.ofPattern(n > 6 ? "MMM ''yy" : "MMM", Locale.getDefault()));
+      income[i] = m.income;
+      spending[i] = m.spending;
+      left[i] = m.leftOver();
+      saved[i] = m.saved;
+    }
+
+    // Income vs spending, side by side per month.
+    chartCard(
+        "Income and spending",
+        "Money in against categorized spending, month by month.",
+        labels,
+        Arrays.asList(
+            new ColumnChart.Series("Income", income, CHART_IN, CHART_IN),
+            new ColumnChart.Series("Spending", spending, CHART_OUT, CHART_OUT)),
+        pick,
+        r,
+        false,
+        i ->
+            new String[][] {
+              {money(r.months.get(i).income), "Income"},
+              {money(r.months.get(i).spending), "Spending"},
+              {money(r.months.get(i).leftOver()), "Left over"}
+            });
+
+    // What was left each month: above zero kept, below zero overspent.
+    chartCard(
+        "Left over each month",
+        "Income minus spending. Below the line, spending was more than income.",
+        labels,
+        Collections.singletonList(
+            new ColumnChart.Series("Left over", left, CHART_IN, CHART_OUT)),
+        pick,
+        r,
+        !r.savingsChosen,
+        i ->
+            new String[][] {
+              {money(r.months.get(i).leftOver()), r.months.get(i).leftOver() < 0 ? "Overspent" : "Left over"}
+            });
+
+    if (r.savingsChosen)
+      chartCard(
+          "Moved to savings",
+          "Transfers into your savings accounts, net of withdrawals.",
+          labels,
+          Collections.singletonList(
+              new ColumnChart.Series("Saved", saved, ACCENT_BRIGHT, CHART_OUT)),
+          pick,
+          r,
+          true,
+          i ->
+              new String[][] {
+                {money(r.months.get(i).saved), r.months.get(i).saved < 0 ? "Withdrawn" : "Saved"}
+              });
+    else {
+      LinearLayout card = reportCard("Moved to savings");
+      card.addView(
+          text(
+              "Choose which accounts are savings to see how much you put away each month.",
+              14,
+              MUTED));
+      card.addView(
+          button(
+              "Choose savings accounts",
+              -1,
+              TONAL,
+              () -> startActivity(new Intent(this, CashFlowActivity.class))),
+          margins(-1, -2, 10, 0));
+    }
+
+    if (reportTable) numbersTable(r, labels);
+
+    rankedCard(
+        "Spending by category",
+        "Total for the range, largest first. Tap one to see its transactions.",
+        r.categories,
+        r.spending,
+        n,
+        category -> {
+          categoryFilter = category;
+          accountFilter = "";
+          search = "";
+          searchDraft = null;
+          onlyUncategorized = false;
+          filterMonth = false;
+          tab = 2;
+          render();
+        });
+    planCard(now);
+    rankedCard(
+        "Where your money goes",
+        "Payees you spent the most with in this range.",
+        r.payees,
+        r.spending,
+        n,
+        payee -> {
+          search = payee;
+          searchDraft = null;
+          categoryFilter = "";
+          accountFilter = "";
+          onlyUncategorized = false;
+          filterMonth = false;
+          tab = 2;
+          render();
+        });
+    moreReports();
+  }
+
+  private LinearLayout reportCard(String title) {
+    LinearLayout card = column();
+    card.setBackground(Ui.card(this));
+    card.setPadding(dp(16), dp(14), dp(16), dp(14));
+    TextView heading = strong(title, 17, INK);
+    if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+    card.addView(heading);
+    content.addView(card, margins(-1, -2, 12, 0));
+    return card;
+  }
+
+  private void statTile(LinearLayout parent, String label, String value, String caption, int index) {
+    LinearLayout t = column();
+    t.setBackground(Ui.card(this));
+    t.setPadding(dp(14), dp(12), dp(14), dp(12));
+    t.addView(eyebrow(label, MUTED));
+    TextView v = figure(value, 22, INK);
+    v.setFontFeatureSettings(""); // proportional digits read better at this size
+    t.addView(v, margins(-1, -2, 4, 2));
+    t.addView(text(caption, 12, MUTED));
+    t.setFocusable(true);
+    t.setContentDescription(label + ", " + value + ". " + caption);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+    p.setMargins(index == 0 ? 0 : dp(5), dp(5), index == 0 ? dp(5) : 0, dp(5));
+    parent.addView(t, p);
+  }
+
+  /** The figures shown for the inspected month: {value, name} pairs, value first. */
+  private interface Readout {
+    String[][] at(int index);
+  }
+
+  private void chartCard(
+      String title,
+      String subtitle,
+      String[] labels,
+      List<ColumnChart.Series> series,
+      int pick,
+      ReportData.Result r,
+      boolean tableToggle,
+      Readout readout) {
+    LinearLayout card = reportCard(title);
+    card.addView(text(subtitle, 13, MUTED), margins(-1, -2, 2, 8));
+    if (series.size() > 1) {
+      LinearLayout legend = row();
+      for (ColumnChart.Series s : series) {
+        View swatch = new View(this);
+        swatch.setBackground(bg(s.color, 3));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dp(12), dp(12));
+        sp.rightMargin = dp(6);
+        legend.addView(swatch, sp);
+        TextView name = text(s.name, 13, MUTED);
+        name.setPadding(0, 0, dp(16), 0);
+        legend.addView(name);
+      }
+      legend.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+      card.addView(legend, margins(-1, -2, 0, 8));
+    }
+    DateTimeFormatter full = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.getDefault());
+    TextView when = strong("", 14, INK);
+    LinearLayout values = row();
+    values.setGravity(Gravity.BOTTOM);
+    Runnable[] show = new Runnable[1];
+    int[] current = {pick};
+    show[0] =
+        () -> {
+          when.setText(r.months.get(current[0]).month.format(full));
+          values.removeAllViews();
+          String[][] figures = readout.at(current[0]);
+          for (int i = 0; i < figures.length; i++) {
+            LinearLayout f = column();
+            TextView v = figure(figures[i][0], 18, INK);
+            v.setFontFeatureSettings("");
+            f.addView(v);
+            f.addView(text(figures[i][1], 12, MUTED));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            values.addView(f, p);
+          }
+        };
+    show[0].run();
+    LinearLayout readoutBox = column();
+    readoutBox.addView(when);
+    readoutBox.addView(values, margins(-1, -2, 2, 6));
+    readoutBox.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    card.addView(readoutBox);
+    StringBuilder description = new StringBuilder(title).append(". ");
+    for (int i = 0; i < labels.length; i++) {
+      description.append(r.months.get(i).month.format(full)).append(": ");
+      for (ColumnChart.Series s : series)
+        description.append(s.name).append(' ').append(money(s.values[i])).append(", ");
+      description.setLength(description.length() - 2);
+      description.append(". ");
+    }
+    description.append("Tap or use the arrow keys to read one month.");
+    ColumnChart chart =
+        new ColumnChart(
+            this,
+            labels,
+            series,
+            pick,
+            description.toString(),
+            index -> {
+              current[0] = index;
+              reportPick = index;
+              show[0].run();
+            });
+    card.addView(chart, new LinearLayout.LayoutParams(-1, dp(190)));
+    if (!tableToggle) return;
+    TextView toggle =
+        text(reportTable ? "Hide the month-by-month table" : "Show month by month as a table", 14, ACCENT);
+    toggle.setTypeface(medium());
+    toggle.setPadding(0, dp(12), 0, dp(4));
+    toggle.setMinHeight(dp(48));
+    clickable(
+        toggle,
+        () -> {
+          reportTable = !reportTable;
+          render();
+        });
+    card.addView(toggle);
+  }
+
+  /** The same figures as the month charts, as a table: readable without the charts. */
+  private void numbersTable(ReportData.Result r, String[] labels) {
+    LinearLayout card = reportCard("Month by month");
+    String[] heads = {"Month", "Income", "Spending", "Left over", "Saved"};
+    int columns = r.savingsChosen ? 5 : 4;
+    LinearLayout head = row();
+    for (int c = 0; c < columns; c++) {
+      TextView t = text(heads[c], 12, MUTED);
+      t.setGravity(c == 0 ? Gravity.START : Gravity.END);
+      head.addView(t, new LinearLayout.LayoutParams(0, -2, c == 0 ? 0.8f : 1));
+    }
+    card.addView(head, margins(-1, -2, 8, 4));
+    for (int i = r.months.size() - 1; i >= 0; i--) {
+      ReportData.Month m = r.months.get(i);
+      long[] v = {m.income, m.spending, m.leftOver(), m.saved};
+      LinearLayout line = row();
+      line.setMinimumHeight(dp(36));
+      line.addView(text(labels[i], 13, INK), new LinearLayout.LayoutParams(0, -2, 0.8f));
+      for (int c = 0; c < columns - 1; c++) {
+        TextView t = text(wholeMoney(v[c]), 13, c == 2 && v[c] < 0 ? RED : INK);
+        t.setMaxLines(1);
+        t.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP);
+        t.setFontFeatureSettings("tnum");
+        t.setGravity(Gravity.END);
+        line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+      }
+      StringBuilder said = new StringBuilder(m.month.toString());
+      for (int c = 0; c < columns - 1; c++)
+        said.append(", ").append(heads[c + 1]).append(' ').append(money(v[c]));
+      line.setContentDescription(said);
+      line.setFocusable(true);
+      card.addView(line);
+    }
+  }
+
+  private interface Pick {
+    void open(String name);
+  }
+
+  /** Ranked horizontal bars, one hue, largest first; the tail folds into one line. */
+  private void rankedCard(
+      String title, String subtitle, Map<String, Long> values, long total, int months, Pick pick) {
+    if (values.isEmpty()) return;
+    LinearLayout card = reportCard(title);
+    card.addView(text(subtitle, 13, MUTED), margins(-1, -2, 2, 6));
+    long max = values.values().iterator().next();
+    int shown = 0, limit = 8;
+    long rest = 0;
+    int restCount = 0;
+    for (Map.Entry<String, Long> e : values.entrySet()) {
+      if (shown >= limit) {
+        rest += e.getValue();
+        restCount++;
+        continue;
+      }
+      shown++;
+      String name = e.getKey();
+      long value = e.getValue();
+      String share =
+          total > 0 ? Math.round(value * 100.0 / total) + "%" : "";
+      LinearLayout line = column();
+      line.setPadding(0, dp(8), 0, dp(8));
+      LinearLayout top = row();
+      weighted(top, single(text(name, 14, INK)));
+      TextView amount = figure(money(value), 14, INK);
+      amount.setFontFeatureSettings("tnum");
+      top.addView(amount);
+      line.addView(top);
+      line.addView(bar(value, max, ACCENT_BRIGHT), margins(-1, dp(8), 6, 0));
+      TextView detail =
+          text(
+              (share.isEmpty() ? "" : share + " of spending · ")
+                  + "about "
+                  + money(value / Math.max(1, months))
+                  + " a month",
+              12,
+              MUTED);
+      line.addView(detail, margins(-1, -2, 4, 0));
+      line.setContentDescription(
+          name + ", " + money(value) + ". " + detail.getText() + ". Opens its transactions.");
+      line.setBackground(Ui.pressable(this, Color.TRANSPARENT, 10, false));
+      clickable(line, () -> pick.open(name));
+      card.addView(line);
+    }
+    if (restCount > 0)
+      card.addView(
+          text(
+              restCount + " more · " + money(rest) + " together",
+              13,
+              MUTED),
+          margins(-1, -2, 6, 0));
+  }
+
+  /** A bar from the left edge: square start, 4dp rounded end; length proportional to value. */
+  private View bar(long value, long max, int color) {
+    LinearLayout track = row();
+    View fill = new View(this);
+    GradientDrawable d = new GradientDrawable();
+    d.setColor(color);
+    float r = dp(4);
+    d.setCornerRadii(new float[] {0, 0, r, r, r, r, 0, 0});
+    fill.setBackground(d);
+    float share = max <= 0 ? 0 : Math.max(0.01f, Math.min(1f, value / (float) max));
+    track.addView(fill, new LinearLayout.LayoutParams(0, -1, share));
+    track.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1 - share));
+    track.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    return track;
+  }
+
+  /** This month's plan against actual spending, per category with either. */
+  private void planCard(YearMonth now) {
+    String m = now.toString();
+    List<String[]> rows = new ArrayList<>();
+    for (String category : db.names("categories")) {
+      long assigned = db.assigned(m, category), spent = -db.activity(m, category);
+      if (assigned <= 0 && spent <= 0) continue;
+      rows.add(new String[] {category, Long.toString(assigned), Long.toString(Math.max(0, spent))});
+    }
+    if (rows.isEmpty()) return;
+    // Most used first, so the categories that matter this month lead.
+    rows.sort(
+        (a, b) -> {
+          double ra = Long.parseLong(a[1]) <= 0 ? 9 : Long.parseLong(a[2]) / (double) Long.parseLong(a[1]);
+          double rb = Long.parseLong(b[1]) <= 0 ? 9 : Long.parseLong(b[2]) / (double) Long.parseLong(b[1]);
+          return Double.compare(rb, ra);
+        });
+    LinearLayout card = reportCard("Plan vs spent this month");
+    card.addView(
+        text(
+            "How much of each category's "
+                + now.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+                + " assignment is spent.",
+            13,
+            MUTED),
+        margins(-1, -2, 2, 6));
+    for (String[] row : rows) {
+      String category = row[0];
+      long assigned = Long.parseLong(row[1]), spent = Long.parseLong(row[2]);
+      boolean over = spent > assigned;
+      LinearLayout line = column();
+      line.setPadding(0, dp(8), 0, dp(8));
+      LinearLayout top = row();
+      weighted(top, single(text(category, 14, INK)));
+      String status =
+          assigned <= 0
+              ? "Not planned"
+              : over
+                  ? "Over by " + money(spent - assigned)
+                  : spent == assigned ? "All spent" : money(assigned - spent) + " left";
+      TextView right = text(status, 13, over ? RED : MUTED);
+      if (over) right.setTypeface(medium());
+      top.addView(right);
+      line.addView(top);
+      LinearLayout track = row();
+      track.setBackground(bg(LINE, 99));
+      View fill = new View(this);
+      fill.setBackground(bg(over ? RED : ACCENT_BRIGHT, 99));
+      float share =
+          assigned <= 0 ? 1f : Math.max(spent > 0 ? 0.02f : 0f, Math.min(1f, spent / (float) assigned));
+      track.addView(fill, new LinearLayout.LayoutParams(0, -1, share));
+      track.addView(new View(this), new LinearLayout.LayoutParams(0, -1, 1 - share));
+      line.addView(track, margins(-1, dp(8), 6, 0));
+      line.addView(
+          text("Spent " + money(spent) + " of " + money(assigned), 12, MUTED),
+          margins(-1, -2, 4, 0));
+      line.setFocusable(true);
+      line.setContentDescription(
+          category + ". Spent " + money(spent) + " of " + money(assigned) + ". " + status + ".");
+      card.addView(line);
+    }
+  }
+
+  /** The existing deeper reports, one tap away. */
+  private void moreReports() {
+    section("More reports", null, null);
+    LinearLayout more = group(content);
+    action(
+        more,
+        Glyph.TRANSFER,
+        ACCENT,
+        "Spending & saving flow",
+        "Where one month's money came from and where it went.",
+        () -> startActivity(new Intent(this, CashFlowActivity.class)));
+    action(
+        more,
+        Glyph.CHART,
+        ACCENT,
+        "Net worth over time",
+        "Assets, debts and home equity, up to two years back.",
+        () -> startActivity(new Intent(this, WealthActivity.class)));
   }
 
   private void addCategory() {

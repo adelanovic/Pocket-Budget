@@ -8,6 +8,7 @@ A personal, native Android envelope-budgeting app. No account, subscription, ban
 - Accounts grouped by type (checking, savings, credit card, cash, loan, mortgage, investment, other), in any order you like. Investments, loans and mortgages can be tracked outside the budget so they don't count toward Ready to assign.
 - Transactions with payee memory, split transactions across categories, transfers between accounts, recurring bills and paychecks, and reconciling against your bank balance.
 - Imports from your bank's CSV files (with saved column settings per bank) and a one-time import from YNAB.
+- A **Reports** tab: income against spending, what was left over and saved each month, spending by category and by payee, and plan against actual for the month.
 - Net worth with manually valued investments, debts and property, plus a monthly spending and saving flow chart.
 - A master CSV of every transaction (optionally updated automatically), full JSON backups, and automatic snapshots to undo mistakes.
 - Optional app lock with your fingerprint or screen lock; screenshots blocked; black or white theme.
@@ -92,6 +93,18 @@ After renaming, update your saved master CSV so future imports use the current n
 Account balances on Overview include transactions through today, shown in green when positive and red when negative. Budget figures include transactions through the selected month's end. Ready to assign equals the total **budget-account** balance through month-end minus all category balances through that month. Tracking accounts (investments, loans and mortgages by default) count toward net worth but not the budget; choosing one of those types in **Edit account type** moves the account to tracking. Future months' allocations are not deducted from earlier months. Unassigned spending reduces Ready to assign; categorized spending reduces its envelope. A negative envelope remains negative until covered.
 
 The app opens in the black theme. In **Files → Settings**, turn off **Night mode** for the white theme. The preference stays on this device across app restarts and applies to all app screens and dialogs. The system file picker follows Android's own appearance setting. Transactions, opening balances, and budget assignments use the red/green sign switch; transfers and manual asset valuations remain unsigned amounts with their direction determined by the form.
+
+## Reports
+
+The **Reports** tab in the bottom bar charts your history over 3 months, 6 months, 1 year or 2 years. A range longer than your records starts at your first month with activity.
+
+- **Totals** for the range: income, spending, what was left over (with its share of income), and what moved to savings, each with a monthly average.
+- **Income and spending** side by side per month, **Left over each month** (below the line when spending was more than income), and **Moved to savings**. Tap a month, drag sideways across the chart, or use the arrow keys to read that month's figures above the chart. **Show month by month as a table** lists every month in numbers.
+- **Spending by category** and **Where your money goes** (payees), largest first with their share and monthly average. Tap one to open its transactions in Activity.
+- **Plan vs spent this month**: how much of each category's assignment is spent, with overspending called out in words.
+- Links to the **Spending & saving flow** and **Net worth over time** screens.
+
+The figures come from the same calculation as the Spending & saving flow, so the two always agree. Income is money into Ready to assign (not starting balances or transfers). Spending is categorized spending in budget accounts, net of refunds; uncategorized outflows and debt payments aren't counted. Moved to savings needs the savings accounts chosen in Spending & saving. Chart colours are a blue and orange pair checked for colour-blind readers in both themes, and every chart reads its figures aloud to screen readers.
 
 ## Net worth, investments, debt, and property
 

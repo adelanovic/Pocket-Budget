@@ -45,6 +45,10 @@ final class AppAppearance {
     MainActivity.AMBER_SOFT = dark ? 0xff1f1a0e : 0xfffbf5e6;
     MainActivity.GREEN = dark ? 0xff7fd4a0 : 0xff1e7a46;
     MainActivity.GREEN_SOFT = dark ? 0xff112a1c : 0xffe9f6ee;
+    // Chart series for money in and money out: a blue/orange pair checked for colour-blind
+    // separation and 3:1 contrast on each surface. Gold stays the single-series colour.
+    MainActivity.CHART_IN = dark ? 0xff3987e5 : 0xff2a78d6;
+    MainActivity.CHART_OUT = dark ? 0xffd95926 : 0xffeb6834;
     // Headline figures sit straight on black at night, and on a black card by day.
     MainActivity.HERO = dark ? 0xff000000 : 0xff0a0a0a;
     MainActivity.INK_2 = MainActivity.HERO;
