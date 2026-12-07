@@ -1068,7 +1068,10 @@ public final class MainActivity extends Activity {
       LinearLayout accountLabel = column();
       accountLabel.addView(single(strong(account, 16, INK)));
       String accountType = db.accountKind(account);
-      if (!accountType.equals("budget"))
+      if (!accountType.equals("budget") && db.accountSubtype(account).equals("credit_card"))
+        accountLabel.addView(
+            text("Tracking only · purchases aren't budgeted. Tap to change.", 12, AMBER));
+      else if (!accountType.equals("budget"))
         accountLabel.addView(text(accountType + " · tracking", 12, MUTED));
       accountLabel.addView(
           figure(money(balance), 18, balance < 0 ? RED : balance > 0 ? GREEN : INK),
@@ -1541,7 +1544,7 @@ public final class MainActivity extends Activity {
             : merged
                 ? "Split · " + splitSizes.getOrDefault(e.split, 2) + " categories"
                 : !e.accountKind.equals("budget")
-                    ? "Tracking"
+                    ? e.category.isEmpty() ? "Tracking" : "Not in budget · " + e.category
                     : e.category.isEmpty() ? "Unassigned" : e.category;
     if (!merged && !e.split.isEmpty()) kind = "Split · " + kind;
     meta.append(kind);
@@ -2190,7 +2193,10 @@ public final class MainActivity extends Activity {
             form,
             "Budget treatment",
             Arrays.asList(
-                "Budget account", "Tracking investment", "Tracking debt", "Tracking asset"),
+                "In my budget (counts toward Ready to assign)",
+                "Tracking only: investment",
+                "Tracking only: loan or mortgage",
+                "Tracking only: other asset"),
             kinds.indexOf(db.accountKind(account)));
     // Picking a type moves budget treatment to that type's usual setting, so an investment stops
     // counting toward Ready to assign. The owner can still choose otherwise afterwards.
@@ -2221,15 +2227,36 @@ public final class MainActivity extends Activity {
         form,
         "Save",
         () -> {
-          db.getWritableDatabase().beginTransaction();
-          try {
-            db.accountSubtype(account, AccountTypes.IDS.get(type.getSelectedItemPosition()));
-            db.accountKind(account, kinds.get(treatment.getSelectedItemPosition()));
-            db.getWritableDatabase().setTransactionSuccessful();
-          } finally {
-            db.getWritableDatabase().endTransaction();
-          }
-          render();
+          String subtype = AccountTypes.IDS.get(type.getSelectedItemPosition()),
+              kind = kinds.get(treatment.getSelectedItemPosition());
+          Runnable save =
+              () -> {
+                db.getWritableDatabase().beginTransaction();
+                try {
+                  db.accountSubtype(account, subtype);
+                  db.accountKind(account, kind);
+                  db.getWritableDatabase().setTransactionSuccessful();
+                } finally {
+                  db.getWritableDatabase().endTransaction();
+                }
+                render();
+              };
+          if (subtype.equals("credit_card") && !kind.equals("budget"))
+            new AlertDialog.Builder(this)
+                .setTitle("Keep this card out of the budget?")
+                .setMessage(
+                    "As tracking, purchases on "
+                        + account
+                        + " won't come out of your categories and its debt won't show on the"
+                        + " Budget tab. Most people keep credit cards in the budget.")
+                .setNegativeButton("Keep in budget", (d, w) -> attempt(() -> {
+                  db.accountSubtype(account, subtype);
+                  db.accountKind(account, "budget");
+                  render();
+                }))
+                .setPositiveButton("Use tracking", (d, w) -> attempt(save))
+                .show();
+          else save.run();
         });
   }
 
@@ -2426,6 +2453,31 @@ public final class MainActivity extends Activity {
             "Category",
             categories,
             e.category.isEmpty() ? 0 : categories.indexOf(e.category));
+    TextView trackingHint = text("", 13, AMBER);
+    form.addView(trackingHint, margins(-1, -2, 4, 0));
+    Runnable showTracking =
+        () -> {
+          String picked = choice(account);
+          boolean tracking = !picked.isEmpty() && !db.accountKind(picked).equals("budget");
+          trackingHint.setVisibility(tracking ? View.VISIBLE : View.GONE);
+          trackingHint.setText(
+              picked
+                  + " is a tracking account, so categories here don't change the budget. To"
+                  + " budget its purchases, tap it on Overview → Edit account type → In my"
+                  + " budget.");
+        };
+    showTracking.run();
+    account.setOnItemSelectedListener(
+        new android.widget.AdapterView.OnItemSelectedListener() {
+          @Override
+          public void onItemSelected(
+              android.widget.AdapterView<?> parent, View view, int position, long id) {
+            showTracking.run();
+          }
+
+          @Override
+          public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        });
     // A new transaction gets the category last used for the same payee.
     Runnable recall =
         () -> {
